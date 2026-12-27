@@ -229,4 +229,9 @@ final class ColorTest extends TestCase
     {
         $this->assertSame([0.0, 0.0, 0.0, 0.0], Color::transparent()->toArray());
     }
+
+    public function testClassIsReadonly(): void
+    {
+        $this->assertTrue(new \ReflectionClass(Color::class)->isReadOnly());
+    }
 }

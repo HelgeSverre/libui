@@ -4,12 +4,18 @@ declare(strict_types=1);
 
 namespace Libui;
 
+use Libui\Draw\Path;
+use Libui\Text\Attribute;
+use Libui\Text\AttributedString;
+use Libui\Text\OpenTypeFeatures;
+use Libui\Text\TextLayout;
+
 /**
  * Process-wide registry of native resources that must be released before
  * uiUninit() — libui's leak checker aborts in uiUninit() if a uiTableModel or
  * uiImage is left unfreed, so {@see Ffi::uninit()} drains this registry first.
  *
- * This neutralises the "forgotten free()" footgun: a {@see TableModel} or
+ * This neutralizes the "forgotten free()" footgun: a {@see TableModel} or
  * {@see Image} registers itself on construction and de-registers on free(), and
  * uninit() frees whatever is still live (after the control tree — hence any
  * uiTable — is destroyed).
@@ -27,12 +33,12 @@ final class Lifecycle
     /** @var \SplObjectStorage<Image,null>|null */
     private static ?\SplObjectStorage $images = null;
 
-    /** @var \WeakMap<\Libui\Text\TextLayout|\Libui\Text\AttributedString|\Libui\Text\OpenTypeFeatures|\Libui\Text\Attribute|\Libui\Draw\Path,null>|null */
+    /** @var \WeakMap<TextLayout|AttributedString|OpenTypeFeatures|Attribute|Path,null>|null */
     private static ?\WeakMap $drawingResources = null;
 
     /** Drawing resources retain RAII cleanup and are also swept on shutdown. @internal */
     public static function registerDrawingResource(
-        \Libui\Text\TextLayout|\Libui\Text\AttributedString|\Libui\Text\OpenTypeFeatures|\Libui\Text\Attribute|\Libui\Draw\Path $resource,
+        TextLayout|AttributedString|OpenTypeFeatures|Attribute|Path $resource,
     ): void {
         self::$drawingResources ??= new \WeakMap();
         self::$drawingResources[$resource] = null;
@@ -82,7 +88,7 @@ final class Lifecycle
             $resources[] = $resource;
         }
         // Layouts must be freed before the strings retained in their params.
-        \usort($resources, static fn ($a, $b) => ($a instanceof \Libui\Text\TextLayout ? 0 : 1) <=> ($b instanceof \Libui\Text\TextLayout ? 0 : 1));
+        \usort($resources, static fn ($a, $b) => ($a instanceof TextLayout ? 0 : 1) <=> ($b instanceof TextLayout ? 0 : 1));
         foreach ($resources as $resource) {
             $resource->free();
         }

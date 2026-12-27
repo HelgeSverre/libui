@@ -62,6 +62,20 @@ final class TableColumnsTest extends LibuiTestCase
         $this->assertInstanceOf(Table::class, $table);
     }
 
+    public function testEditableConstantsMatchLibuiValues(): void
+    {
+        $this->assertSame(-2, Table::ALWAYS_EDITABLE);
+        $this->assertSame(-1, Table::NEVER_EDITABLE);
+    }
+
+    public function testColumnWidthRoundTrip(): void
+    {
+        $table = Table::fromDelegate($this->delegate())->appendTextColumn('N', 0);
+        $table->setColumnWidth(0, 180);
+
+        $this->assertSame(180, $table->columnWidth(0));
+    }
+
     public function testAppendImageTextColumnDoesNotThrow(): void
     {
         // Regression: this passed 3 FFI args where uiTableAppendImageTextColumn
@@ -70,11 +84,36 @@ final class TableColumnsTest extends LibuiTestCase
         $this->assertInstanceOf(Table::class, $table);
     }
 
+    public function testAppendImageTextColumnAcceptsColorModelColumn(): void
+    {
+        $table = Table::fromDelegate($this->delegate())->appendImageTextColumn(
+            'IT',
+            0,
+            1,
+            Table::ALWAYS_EDITABLE,
+            colorModelColumn: 1,
+        );
+        $this->assertInstanceOf(Table::class, $table);
+    }
+
     public function testAppendCheckboxTextColumnDoesNotThrow(): void
     {
         // Regression: this passed 3 FFI args where uiTableAppendCheckboxTextColumn
         // needs 7, so it threw the moment it was called.
         $table = Table::fromDelegate($this->delegate())->appendCheckboxTextColumn('CT', 0, 1);
+        $this->assertInstanceOf(Table::class, $table);
+    }
+
+    public function testAppendCheckboxTextColumnAcceptsColorModelColumn(): void
+    {
+        $table = Table::fromDelegate($this->delegate())->appendCheckboxTextColumn(
+            'CT',
+            0,
+            1,
+            Table::ALWAYS_EDITABLE,
+            Table::NEVER_EDITABLE,
+            colorModelColumn: 1,
+        );
         $this->assertInstanceOf(Table::class, $table);
     }
 

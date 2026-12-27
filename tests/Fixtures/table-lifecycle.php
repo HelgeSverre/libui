@@ -12,10 +12,10 @@ declare(strict_types=1);
  *
  * Not a *Test.php file, so PHPUnit does not collect it as a test.
  *
- *   php tests/table_lifecycle.php <freed|leak|double-free|auto>
+ *   php tests/Fixtures/table-lifecycle.php <freed|leak|double-free|auto>
  */
 
-require __DIR__ . '/../vendor/autoload.php';
+require __DIR__ . '/../../vendor/autoload.php';
 
 use Libui\Ffi;
 use Libui\Lifecycle;

@@ -4,23 +4,31 @@ declare(strict_types=1);
 
 namespace Libui\Tests;
 
+use Libui\AreaDelegate;
 use Libui\Color;
 use Libui\Draw\Brush;
+use Libui\Draw\DrawContext;
 use Libui\Draw\Matrix;
+use Libui\Draw\Params\AreaDrawParams;
+use Libui\Draw\Params\AreaMouseEvent;
 use Libui\Draw\Path;
 use Libui\Draw\Stop;
 use Libui\Draw\StrokeParams;
+use Libui\Ffi;
 use Libui\Generated\Enum\DrawBrushType;
 use Libui\Generated\Enum\DrawFillMode;
 use Libui\Generated\Enum\DrawLineCap;
 use Libui\Generated\Enum\DrawLineJoin;
-use PHPUnit\Framework\TestCase;
+use Libui\Generated\Flags\Modifiers;
+use Libui\Text\AttributedString;
+use Libui\Text\FontDescriptor;
+use Libui\Text\TextLayout;
 
 /**
  * Tests for the drawing subsystem (Path, Brush, StrokeParams, Matrix).
  * These classes are used within Area handlers for custom 2D drawing.
  */
-final class DrawTest extends TestCase
+final class DrawTest extends LibuiTestCase
 {
     // ========================================================================
     // PATH TESTS
@@ -105,9 +113,8 @@ final class DrawTest extends TestCase
         $path->lineTo(100.0, 100.0);
 
         // end() finalizes the path
-        $path->end();
-
-        $this->assertTrue(true, 'Path::end() should complete without error');
+        $this->assertSame($path, $path->end());
+        $this->assertFalse(\FFI::isNull($path->drawingHandle()));
     }
 
     public function testPathFree(): void
@@ -118,7 +125,8 @@ final class DrawTest extends TestCase
 
         $path->free();
 
-        $this->assertTrue(true, 'Path::free() should complete without error');
+        $this->expectException(\LogicException::class);
+        $path->handle();
     }
 
     public function testPathArc(): void
@@ -439,7 +447,7 @@ final class DrawTest extends TestCase
         $path = new Path();
 
         // Draw a star-like shape
-        $path
+        $result = $path
             ->newFigure(50.0, 0.0)
             ->lineTo(61.8, 38.2)
             ->lineTo(90.9, 38.2)
@@ -453,7 +461,8 @@ final class DrawTest extends TestCase
             ->closeFigure()
             ->end();
 
-        $this->assertTrue(true, 'Complex path should build without error');
+        $this->assertSame($path, $result);
+        $this->assertFalse(\FFI::isNull($path->drawingHandle()));
     }
 
     public function testPathWithArcs(): void
@@ -464,9 +473,9 @@ final class DrawTest extends TestCase
         $path->newFigure(50.0, 50.0);
         $path->arc(0.0, 0.0, 100.0, 0.0, 2 * M_PI);
         $path->closeFigure();
-        $path->end();
 
-        $this->assertTrue(true, 'Path with arc should build without error');
+        $this->assertSame($path, $path->end());
+        $this->assertFalse(\FFI::isNull($path->drawingHandle()));
     }
 
     public function testPathWithBezierCurves(): void
@@ -478,9 +487,9 @@ final class DrawTest extends TestCase
         $path->bezierTo(100.0, 0.0, 100.0, 50.0, 100.0, 100.0);
         $path->lineTo(0.0, 100.0);
         $path->closeFigure();
-        $path->end();
 
-        $this->assertTrue(true, 'Path with bezier curves should build without error');
+        $this->assertSame($path, $path->end());
+        $this->assertFalse(\FFI::isNull($path->drawingHandle()));
     }
 
     // ========================================================================
@@ -827,11 +836,224 @@ final class DrawTest extends TestCase
 
     public function testAreaDelegateRedrawNoAreaIsNoop(): void
     {
-        $delegate = new class extends \Libui\AreaDelegate {};
+        $delegate = new class extends AreaDelegate {};
 
         $this->assertNull($delegate->area());
         $delegate->redraw(); // no Area bound yet; must be a silent no-op
 
         $this->assertNull($delegate->area());
+    }
+
+    // ========================================================================
+    // BRUSH CACHING, STROKE PARAMS NORMALIZATION, MATRIX CLONE & TRANSFORMS
+    // ========================================================================
+
+    public function testBrushToCDataCachesPointerForSolidAndGradient(): void
+    {
+        $solid = Brush::rgb(0x31_2B90);
+        $this->assertSame($solid->toCData(), $solid->toCData());
+
+        $linear = Brush::linearGradient(0.0, 0.0, 100.0, 100.0, [
+            Stop::at(0.0, Color::white()),
+            Stop::at(1.0, Color::black()),
+        ]);
+        $first = $linear->toCData();
+        $second = $linear->toCData();
+        $this->assertSame($first, $second);
+        // @phpstan-ignore property.notFound
+        $this->assertSame(2, $second->NumStops);
+
+        $radial = Brush::radialGradient(25.0, 25.0, 50.0, [
+            Stop::at(0.0, Color::rgb(0xFF_0000)),
+            Stop::at(1.0, Color::rgb(0x00_00FF)),
+        ]);
+        $this->assertSame($radial->toCData(), $radial->toCData());
+    }
+
+    public function testStrokeParamsNormalizesNonSequentialDashKeys(): void
+    {
+        $params = new StrokeParams(dashes: [2 => 6.0, 7 => 3.0, 10 => 1.5]);
+        $cdata = $params->toCData();
+
+        // @phpstan-ignore property.notFound
+        $this->assertSame(3, $cdata->NumDashes);
+        // @phpstan-ignore property.notFound
+        $this->assertSame(6.0, $cdata->Dashes[0]);
+        // @phpstan-ignore property.notFound
+        $this->assertSame(3.0, $cdata->Dashes[1]);
+        // @phpstan-ignore property.notFound
+        $this->assertSame(1.5, $cdata->Dashes[2]);
+    }
+
+    public function testMatrixCloneDoesNotAliasCData(): void
+    {
+        $original = new Matrix()->translate(10.0, 20.0);
+        $copy = clone $original;
+
+        // Mutating the clone must not affect the original and vice versa.
+        // libui composes transforms in row-vector order: T(10,20) * S(2,3) maps (x,y) -> ((x+10)*2, (y+20)*3).
+        $copy->translate(100.0, 200.0);
+        $original->scale(2.0, 3.0);
+
+        [$ox, $oy] = $original->transformPoint(1.0, 1.0);
+        [$cx, $cy] = $copy->transformPoint(1.0, 1.0);
+
+        $this->assertEqualsWithDelta(22.0, $ox, 1e-9);
+        $this->assertEqualsWithDelta(63.0, $oy, 1e-9);
+        $this->assertEqualsWithDelta(111.0, $cx, 1e-9);
+        $this->assertEqualsWithDelta(221.0, $cy, 1e-9);
+    }
+
+    public function testMatrixInvertibleAndTransformPointAndSize(): void
+    {
+        $matrix = new Matrix();
+        $this->assertTrue($matrix->invertible());
+        $this->assertSame($matrix, $matrix->invert());
+        $this->assertEqualsWithDelta([3.0, 4.0], $matrix->transformPoint(3.0, 4.0), 1e-9);
+        $this->assertEqualsWithDelta([3.0, 4.0], $matrix->transformSize(3.0, 4.0), 1e-9);
+
+        // S(2, 3) then T(10, 20) maps (x, y) -> (2x + 10, 3y + 20).
+        $matrix->scale(2.0, 3.0)->translate(10.0, 20.0);
+        $this->assertTrue($matrix->invertible());
+        $this->assertEqualsWithDelta([16.0, 32.0], $matrix->transformPoint(3.0, 4.0), 1e-9);
+        // transformSize ignores translation and applies only the linear part.
+        $this->assertEqualsWithDelta([6.0, 12.0], $matrix->transformSize(3.0, 4.0), 1e-9);
+
+        // Involutions (reflection) are invertible too.
+        $reflection = new Matrix()->scale(-1.0, 1.0);
+        $this->assertTrue($reflection->invertible());
+
+        $singular = new Matrix()->scale(0.0, 1.0);
+        $this->assertFalse($singular->invertible());
+    }
+
+    public function testValueClassesAreReadonlyAndMouseEventChecksModifiers(): void
+    {
+        $this->assertTrue(new \ReflectionClass(Stop::class)->isReadOnly());
+        $this->assertTrue(new \ReflectionClass(AreaDrawParams::class)->isReadOnly());
+        $this->assertTrue(new \ReflectionClass(AreaMouseEvent::class)->isReadOnly());
+
+        $mouse = new AreaMouseEvent(10.0, 20.0, 100.0, 100.0, 1, 0, 1, Modifiers::Ctrl | Modifiers::Alt, 1);
+        $this->assertTrue($mouse->hasModifier(Modifiers::Ctrl));
+        $this->assertTrue($mouse->hasModifier(Modifiers::Alt));
+        $this->assertFalse($mouse->hasModifier(Modifiers::Shift));
+        $this->assertFalse($mouse->hasModifier(Modifiers::Super));
+    }
+
+    public function testDrawContextAcceptsColorAndFreesTemporaryResourcesInFinally(): void
+    {
+        // Verify widened and new DrawContext signatures.
+        foreach (['fill', 'stroke', 'fillPath', 'strokePath'] as $method) {
+            $param = new \ReflectionMethod(DrawContext::class, $method)->getParameters();
+            $paintParam = \in_array($method, ['fill', 'stroke'], true) ? $param[1] : $param[0];
+            $type = $paintParam->getType();
+            $this->assertInstanceOf(\ReflectionUnionType::class, $type);
+            $names = array_map(static fn (\ReflectionNamedType $t): string => $t->getName(), $type->getTypes());
+            $this->assertContains(Brush::class, $names);
+            $this->assertContains(Color::class, $names);
+        }
+
+        foreach (['fillRoundedRect', 'strokeRoundedRect', 'drawLine'] as $method) {
+            $this->assertTrue(new \ReflectionClass(DrawContext::class)->hasMethod($method));
+        }
+
+        // An invalidated DrawContext lets us test cleanup without touching native drawing.
+        $ctx = new DrawContext(Ffi::get()->cast('uiDrawContext *', 1));
+        $ctx->invalidate();
+
+        $capturedFillPath = null;
+        try {
+            $ctx->fillPath(Color::rgb(0xFF_0000), static function (Path $p) use (&$capturedFillPath): void {
+                $capturedFillPath = $p;
+                throw new \RuntimeException('abort fill');
+            });
+            $this->fail('Expected fillPath callback exception');
+        } catch (\RuntimeException) {
+            $this->assertInstanceOf(Path::class, $capturedFillPath);
+        }
+        try {
+            $capturedFillPath->handle();
+            $this->fail('fillPath did not free Path in finally');
+        } catch (\LogicException) {
+            $this->addToAssertionCount(1);
+        }
+
+        $capturedStrokePath = null;
+        try {
+            $ctx->strokePath(Color::rgb(0x00_FF00), StrokeParams::solid(2.0), static function (Path $p) use (&$capturedStrokePath): void {
+                $capturedStrokePath = $p;
+                throw new \RuntimeException('abort stroke');
+            });
+            $this->fail('Expected strokePath callback exception');
+        } catch (\RuntimeException) {
+            $this->assertInstanceOf(Path::class, $capturedStrokePath);
+        }
+        try {
+            $capturedStrokePath->handle();
+            $this->fail('strokePath did not free Path in finally');
+        } catch (\LogicException) {
+            $this->addToAssertionCount(1);
+        }
+
+        // New shape helpers accept Color directly and reject expired contexts cleanly
+        // (proving their temporary Path was freed in finally before the exception escaped).
+        foreach ([
+            static fn () => $ctx->fillRoundedRect(0.0, 0.0, 50.0, 30.0, 6.0, Color::white()),
+            static fn () => $ctx->strokeRoundedRect(0.0, 0.0, 50.0, 30.0, 6.0, Color::black()),
+            static fn () => $ctx->drawLine(0.0, 0.0, 50.0, 30.0, Color::rgb(0x11_2233)),
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('Expected LogicException from expired DrawContext');
+            } catch (\LogicException $e) {
+                $this->assertStringContainsString('draw callback', $e->getMessage());
+            }
+        }
+
+        // drawString() must free TextLayout BEFORE AttributedString in finally;
+        // freeing in the wrong order would replace the context exception with
+        // "Free every text layout using this attributed string first."
+        try {
+            $ctx->drawString('hello', new FontDescriptor(), Color::black(), 0.0, 0.0);
+            $this->fail('Expected LogicException from expired DrawContext');
+        } catch (\LogicException $e) {
+            $this->assertStringContainsString('draw callback', $e->getMessage());
+        }
+    }
+
+    public function testPathRectDelegatesToAddRectangle(): void
+    {
+        $path = new Path();
+        $result = $path->rect(10.0, 20.0, 100.0, 50.0)->end();
+
+        $this->assertSame($path, $result);
+        $this->assertFalse(\FFI::isNull($path->drawingHandle()));
+    }
+
+    public function testDrawContextDrawTextAliasAndPaintParameterName(): void
+    {
+        $drawText = new \ReflectionMethod(DrawContext::class, 'drawText');
+        $this->assertTrue($drawText->isPublic());
+        $this->assertCount(3, $drawText->getParameters());
+        $this->assertSame('void', (string) $drawText->getReturnType());
+
+        foreach (['fill', 'stroke', 'fillPath', 'strokePath'] as $method) {
+            $params = new \ReflectionMethod(DrawContext::class, $method)->getParameters();
+            $paintParam = \in_array($method, ['fill', 'stroke'], true) ? $params[1] : $params[0];
+            $this->assertSame('paint', $paintParam->getName(), "Expected \$paint parameter on DrawContext::{$method}()");
+        }
+
+        $ctx = new DrawContext(Ffi::get()->cast('uiDrawContext *', 1));
+        $ctx->invalidate();
+        $layout = new TextLayout(new AttributedString('hello'), new FontDescriptor(), 100.0);
+
+        try {
+            $ctx->drawText($layout, 10.0, 20.0);
+            $this->fail('Expected LogicException from expired DrawContext');
+        } catch (\LogicException $e) {
+            $this->assertStringContainsString('draw callback', $e->getMessage());
+        } finally {
+            $layout->free();
+        }
     }
 }

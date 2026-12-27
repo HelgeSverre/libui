@@ -12,7 +12,7 @@ namespace Libui\Utils;
  * common setups (it's a no-op returning false if none are installed):
  *
  *   macOS    pbcopy / pbpaste
- *   Windows  clip / powershell Get-Clipboard
+ *   Windows  clip / powershell Get-Clipboard -Raw
  *   Linux    wl-copy/wl-paste, then xclip, then xsel
  */
 final class Clipboard
@@ -54,11 +54,11 @@ final class Clipboard
      *
      * @return list<string>
      */
-    private static function commands(bool $write): array
+    private static function commands(bool $write, string $osFamily = \PHP_OS_FAMILY): array
     {
-        return match (\PHP_OS_FAMILY) {
+        return match ($osFamily) {
             'Darwin' => [$write ? 'pbcopy' : 'pbpaste'],
-            'Windows' => [$write ? 'clip' : 'powershell -NoProfile -Command Get-Clipboard'],
+            'Windows' => [$write ? 'clip' : 'powershell -NoProfile -Command Get-Clipboard -Raw'],
             default => $write
                 ? ['wl-copy', 'xclip -selection clipboard', 'xsel --clipboard --input']
                 : ['wl-paste --no-newline', 'xclip -selection clipboard -o', 'xsel --clipboard --output'],

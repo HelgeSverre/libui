@@ -16,11 +16,14 @@ use Libui\Generated\Enum\TableSelectionMode;
  */
 final class Table extends Control
 {
-    /** Columns are never user-editable (libui's uiTableModelColumnNeverEditable). */
-    private const NEVER_EDITABLE = -1;
+    /** Columns are always user-editable (libui's uiTableModelColumnAlwaysEditable). */
+    public const int ALWAYS_EDITABLE = -2;
 
-    /** No per-row background colour column. */
-    private const NO_ROW_BACKGROUND = -1;
+    /** Columns are never user-editable (libui's uiTableModelColumnNeverEditable). */
+    public const int NEVER_EDITABLE = -1;
+
+    /** No per-row background color column. */
+    private const int NO_ROW_BACKGROUND = -1;
 
     /** The uiTableParams struct; retained so libui's Model pointer stays valid. */
     private \FFI\CData $params;
@@ -86,7 +89,7 @@ final class Table extends Control
                 : array_map(static fn (int $i) => 'Column ' . ($i + 1), range(0, $width - 1));
         }
 
-        // Normalise headers to strings once: integer or numeric-string column keys
+        // Normalize headers to strings once: integer or numeric-string column keys
         // (e.g. from fromAssoc()) would otherwise reach appendTextColumn(string $name)
         // as ints and trigger a TypeError.
         $headers = array_values(array_map(static fn (mixed $h): string => (string) $h, $headers));
@@ -139,24 +142,28 @@ final class Table extends Control
         ?int $editableModelColumn = null,
         ?int $colorModelColumn = null,
     ): static {
-        $ffi = Ffi::get();
-
-        $params = null;
-        if ($colorModelColumn !== null) {
-            $struct = $ffi->new('uiTableTextColumnOptionalParams');
-            $struct->ColorModelColumn = $colorModelColumn;
-            $this->keepStruct($struct); // retain so the pointer stays valid for libui
-            $params = \FFI::addr($struct);
-        }
-
-        $ffi->uiTableAppendTextColumn(
+        Ffi::get()->uiTableAppendTextColumn(
             $this->handle(),
             $name,
             $modelColumn,
             $editableModelColumn ?? self::NEVER_EDITABLE,
-            $params,
+            $this->textColumnParams($colorModelColumn),
         );
         return $this;
+    }
+
+    /** Build and retain uiTableTextColumnOptionalParams when a color column is set. */
+    private function textColumnParams(?int $colorModelColumn): ?\FFI\CData
+    {
+        if ($colorModelColumn === null) {
+            return null;
+        }
+
+        $struct = Ffi::get()->new('uiTableTextColumnOptionalParams');
+        $struct->ColorModelColumn = $colorModelColumn;
+        $this->keepStruct($struct); // retain so the pointer stays valid for libui
+
+        return \FFI::addr($struct);
     }
 
     /** Retain an optional-params struct so libui's pointer to it stays valid. */
@@ -203,6 +210,7 @@ final class Table extends Control
         int $imageModelColumn,
         int $textModelColumn,
         ?int $textEditableModelColumn = null,
+        ?int $colorModelColumn = null,
     ): static {
         Ffi::get()->uiTableAppendImageTextColumn(
             $this->handle(),
@@ -210,7 +218,7 @@ final class Table extends Control
             $imageModelColumn,
             $textModelColumn,
             $textEditableModelColumn ?? self::NEVER_EDITABLE,
-            null, // textParams (optional column styling)
+            $this->textColumnParams($colorModelColumn),
         );
         return $this;
     }
@@ -241,6 +249,7 @@ final class Table extends Control
         int $textModelColumn,
         ?int $checkboxEditableModelColumn = null,
         ?int $textEditableModelColumn = null,
+        ?int $colorModelColumn = null,
     ): static {
         Ffi::get()->uiTableAppendCheckboxTextColumn(
             $this->handle(),
@@ -249,7 +258,7 @@ final class Table extends Control
             $checkboxEditableModelColumn ?? self::NEVER_EDITABLE,
             $textModelColumn,
             $textEditableModelColumn ?? self::NEVER_EDITABLE,
-            null, // textParams (optional column styling)
+            $this->textColumnParams($colorModelColumn),
         );
         return $this;
     }
@@ -302,6 +311,12 @@ final class Table extends Control
         return $this;
     }
 
+    /** Get a column's width in pixels. */
+    public function columnWidth(int $column): int
+    {
+        return Ffi::get()->uiTableColumnWidth($this->handle(), $column);
+    }
+
     /** Set a column's width in pixels. */
     public function setColumnWidth(int $column, int $width): static
     {
@@ -315,8 +330,6 @@ final class Table extends Control
 
     /**
      * Get the current selection mode for the table.
-     *
-     * @return \Libui\Generated\Enum\TableSelectionMode
      */
     public function selectionMode(): TableSelectionMode
     {
@@ -325,8 +338,6 @@ final class Table extends Control
 
     /**
      * Set the selection mode for the table.
-     *
-     * @param \Libui\Generated\Enum\TableSelectionMode $mode
      */
     public function setSelectionMode(TableSelectionMode $mode): static
     {
@@ -361,7 +372,7 @@ final class Table extends Control
     /**
      * Set the selected rows programmatically.
      *
-     * Honours the current selection mode (e.g. a One/ZeroOrOne table keeps only
+     * Honors the current selection mode (e.g. a One/ZeroOrOne table keeps only
      * one row). Pass an empty array to clear the selection.
      *
      * @param int[] $rows Array of row indices to select

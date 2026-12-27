@@ -45,5 +45,19 @@ final class TabFacadeTest extends LibuiTestCase
 
         $this->assertSame($tab, $result);
         $this->assertSame(2, $tab->numPages());
+        $this->assertFalse($tab->margined(0));
+        $this->assertFalse($tab->margined(1));
+    }
+
+    public function testPagesWithMarginedMarksEveryPageMargined(): void
+    {
+        $tab = new Tab();
+
+        $result = $tab->pages(['A' => new Label('one'), 'B' => new Label('two')], margined: true);
+
+        $this->assertSame($tab, $result);
+        $this->assertSame(2, $tab->numPages());
+        $this->assertTrue($tab->margined(0));
+        $this->assertTrue($tab->margined(1));
     }
 }

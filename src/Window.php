@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Libui;
 
+use Libui\Generated\Enum\WindowCornerStyle;
+
 /**
  * Top-level window. Adds lifecycle sugar on top of the generated API: sensible
  * constructor defaults, an onClose() cleanup hook, and a one-call run().
@@ -16,9 +18,12 @@ class Window extends Generated\Window
     /** @var (callable():void)|null */
     private $onClose = null;
 
+    /** @var (callable(static): (bool|int))|null */
+    private $closingHandler = null;
+
     private bool $closeNotified = false;
 
-    /** Content size requested at construction; the fallback for {@see getContentSize()}. */
+    /** Content size requested at construction or last setContentSize(); the fallback for {@see getContentSize()}. */
     private int $width = 640;
 
     private int $height = 480;
@@ -38,9 +43,8 @@ class Window extends Generated\Window
     }
 
     /**
-     * Reset the menu-ordering lock so a fresh libui session (after Ffi::uninit())
-     * may build menus again. Called automatically by Ffi::uninit(); also useful
-     * directly in tests that need to construct a Menu after a Window already exists.
+     * Reset the menu-ordering lock. Called automatically by Ffi::uninit() at
+     * shutdown; also used in tests to keep PHP-side ordering checks independent.
      *
      * @internal
      */
@@ -55,8 +59,14 @@ class Window extends Generated\Window
         return new Dialogs($this);
     }
 
+    /** Returns the window's corner style. Alias of {@see getCornerStyle()}. */
+    public function cornerStyle(): WindowCornerStyle
+    {
+        return $this->getCornerStyle();
+    }
+
     /**
-     * Centre the window on the primary display.
+     * Center the window on the primary display.
      *
      * libui exposes no screen-size API, so the dimensions must come from
      * somewhere. On macOS they are detected automatically (a pure-C CoreGraphics
@@ -94,8 +104,20 @@ class Window extends Generated\Window
     }
 
     /**
-     * The window's current content size, falling back to the constructed size
-     * when libui reports a non-positive value (it may on Unix before layout).
+     * Sets the window content size and updates the fallback dimensions used by {@see getContentSize()}.
+     */
+    public function setContentSize(int $width, int $height): static
+    {
+        parent::setContentSize($width, $height);
+        $this->width = $width;
+        $this->height = $height;
+
+        return $this;
+    }
+
+    /**
+     * The window's current content size, falling back to the constructed or last
+     * set size when libui reports a non-positive value (it may on Unix before layout).
      *
      * The content size excludes window decorations like menus or title bars.
      *
@@ -180,6 +202,21 @@ class Window extends Generated\Window
      */
     public function onClosing(callable $cb): static
     {
+        $this->closingHandler = $cb;
+
+        return $this->registerNativeOnClosing($cb);
+    }
+
+    /**
+     * Register a native onClosing trampoline without overwriting the recorded
+     * user handler. Used by {@see Window::run()} and {@see App::run()} to compose
+     * lifecycle shutdown around a user-registered onClosing() callback.
+     *
+     * @param callable(static): (bool|int) $cb
+     * @internal
+     */
+    public function registerNativeOnClosing(callable $cb): static
+    {
         return parent::onClosing(function () use ($cb) {
             $result = $cb($this);
             // A callback may explicitly destroy the window; libui must then
@@ -192,6 +229,17 @@ class Window extends Generated\Window
             }
             return $result;
         });
+    }
+
+    /**
+     * Return any user callback previously registered via {@see onClosing()}.
+     *
+     * @return (callable(static): (bool|int))|null
+     * @internal
+     */
+    public function closingHandler(): ?callable
+    {
+        return $this->closingHandler;
     }
 
     /**
@@ -218,8 +266,9 @@ class Window extends Generated\Window
 
     /**
      * Show the window and run the event loop until it closes — the all-in-one
-     * entry point for a single-window app. Initialises libui if needed, wires the
-     * close button to quit (after any onClose() cleanup), and uninits on exit.
+     * entry point for a single-window app. Requires {@see Ffi::init()} to have
+     * already been called (as needed to construct the Window), wires the close
+     * button to quit (after any onClose() cleanup), and uninits on exit.
      *
      * $afterClose runs once the loop has returned and the window (and its child
      * controls) have been destroyed, just before libui shuts down — the safe
@@ -235,7 +284,14 @@ class Window extends Generated\Window
             // Set when the loop ends via this window's own close handler: libui then
             // destroys the window for us (onClosing returning true -> uiControlDestroy).
             $closedViaHandler = false;
-            $this->onClosing(function () use (&$closedViaHandler) {
+            $userClosing = $this->closingHandler();
+            $this->registerNativeOnClosing(function () use (&$closedViaHandler, $userClosing): bool {
+                if ($userClosing !== null) {
+                    $result = $userClosing($this);
+                    if (! $this->isDestroyed() && ($result === false || $result === 0)) {
+                        return false;
+                    }
+                }
                 $this->notifyClosing();
                 $closedViaHandler = true;
                 Ffi::quit();

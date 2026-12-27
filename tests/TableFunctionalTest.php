@@ -93,6 +93,7 @@ final class TableFunctionalTest extends TestCase
         $data = [['A1', 'B1'], ['A2', 'B2']];
 
         $delegate = new class($data) extends TableModelDelegate {
+            /** @param list<list<string>> $data */
             public function __construct(
                 private array $data,
             ) {}
@@ -124,6 +125,7 @@ final class TableFunctionalTest extends TestCase
         $data = [['A1']];
 
         $delegate = new class($data) extends TableModelDelegate {
+            /** @param list<list<string>> $data */
             public function __construct(
                 private array &$data,
             ) {}
@@ -228,7 +230,8 @@ final class TableFunctionalTest extends TestCase
         $model = TableModel::fromDelegate($delegate);
         $model->free();
 
-        $this->assertTrue(true, 'TableModel::free() should complete without error');
+        $this->expectException(\LogicException::class);
+        $model->handle();
     }
 
     // ========================================================================
@@ -238,10 +241,10 @@ final class TableFunctionalTest extends TestCase
 
     public function testTableConstructsWithoutLibui(): void
     {
-        // We can test that the class exists and has the expected methods
-        $this->assertTrue(class_exists(Table::class));
-        $this->assertTrue(method_exists(Table::class, 'fromModel'));
-        $this->assertTrue(method_exists(Table::class, 'fromDelegate'));
+        // We can test that the class exists and has the expected factory methods
+        $reflection = new \ReflectionClass(Table::class);
+        $this->assertTrue($reflection->hasMethod('fromModel'));
+        $this->assertTrue($reflection->hasMethod('fromDelegate'));
     }
 
     public function testTableColumnTypes(): void
@@ -337,8 +340,9 @@ final class TableFunctionalTest extends TestCase
 
         // These should not throw - they use the default implementations
         $this->assertNull($delegate->cellEditable(0, 0));
-        $this->assertNull($delegate->cellValueChanged(0, 0));
-        $this->assertNull($delegate->setCellValue(0, 0, 'new'));
+        $delegate->cellValueChanged(0, 0);
+        $delegate->setCellValue(0, 0, 'new');
+        $this->assertSame('test', $delegate->cellValue(0, 0));
     }
 
     // ========================================================================
@@ -364,9 +368,9 @@ final class TableFunctionalTest extends TestCase
             }
         };
 
-        // This tests the factory method exists and has the right signature
-        // We can't actually create a Table without Ffi::init()
-        $this->assertTrue(method_exists(Table::class, 'fromDelegate'));
+        $method = new \ReflectionMethod(Table::class, 'fromDelegate');
+        $this->assertTrue($method->isStatic());
+        $this->assertSame(2, $delegate->numColumns());
     }
 
     public function testTableFromModel(): void
@@ -390,8 +394,9 @@ final class TableFunctionalTest extends TestCase
 
         $model = TableModel::fromDelegate($delegate);
 
-        // This tests the factory method exists
-        $this->assertTrue(method_exists(Table::class, 'fromModel'));
+        $method = new \ReflectionMethod(Table::class, 'fromModel');
+        $this->assertTrue($method->isStatic());
+        $this->assertFalse(\FFI::isNull($model->handle()));
     }
 
     // ========================================================================
@@ -423,7 +428,8 @@ final class TableFunctionalTest extends TestCase
         $model->free();
         $model->free();
 
-        $this->assertTrue(true, 'TableModel::free() should be idempotent');
+        $this->expectException(\LogicException::class);
+        $model->handle();
     }
 
     public function testTableModelDelegateCanHoldState(): void
@@ -434,6 +440,7 @@ final class TableFunctionalTest extends TestCase
         ];
 
         $delegate = new class($data) extends TableModelDelegate {
+            /** @param list<array<string, string>> $data */
             public function __construct(
                 private array $data,
             ) {}

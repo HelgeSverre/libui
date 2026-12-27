@@ -85,7 +85,7 @@ final class StrokeParams
     public function toCData(): \FFI\CData
     {
         $ffi = Ffi::get();
-        $sp = $ffi->new('uiDrawStrokeParams'); // zero-initialised by FFI
+        $sp = $ffi->new('uiDrawStrokeParams'); // zero-initialized by FFI
         $sp->Cap = $this->cap->value;
         $sp->Join = $this->join->value;
         $sp->Thickness = $this->thickness;
@@ -93,14 +93,17 @@ final class StrokeParams
         $sp->DashPhase = $this->dashPhase;
 
         if ($this->dashes !== []) {
-            $n = \count($this->dashes);
+            $dashes = array_values($this->dashes);
+            $n = \count($dashes);
             $array = $ffi->new("double[{$n}]");
-            foreach ($this->dashes as $i => $d) {
+            foreach ($dashes as $i => $d) {
                 $array[$i] = $d;
             }
             $sp->Dashes = \FFI::addr($array[0]);
             $sp->NumDashes = $n;
             $this->dashArray = $array; // keep alive past addr()
+        } else {
+            $this->dashArray = null;
         }
 
         $this->cdata = $sp;

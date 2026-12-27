@@ -12,14 +12,16 @@ use Libui\Generated\Enum\DrawBrushType;
  * A paint source for filling/stroking. Build one with a factory, then hand it
  * to DrawContext::fill()/stroke().
  *
- * The underlying uiDrawBrush struct (and, for gradients, its C stops array) is
- * built lazily in toCData() and retained on this object so the pointers stay
- * valid for the duration of the draw call.
+ * Because Brush is immutable, the underlying uiDrawBrush struct (and, for
+ * gradients, its C stops array) is built once lazily in toCData() and cached on
+ * this object so repeated draw calls reuse the same pointer without
+ * reallocating every frame.
  */
 final class Brush
 {
     private ?\FFI\CData $cdata = null;
     private ?\FFI\CData $stopsArray = null;
+    private ?\FFI\CData $pointer = null;
 
     /**
      * Stops here are always normalized [pos,r,g,b,a] tuples — the public gradient
@@ -70,7 +72,7 @@ final class Brush
     }
 
     /**
-     * Radial gradient centred at ($cx, $cy) out to $radius. Stops are {@see Stop}
+     * Radial gradient centered at ($cx, $cy) out to $radius. Stops are {@see Stop}
      * objects or [pos,r,g,b,a] tuples (or a mix).
      *
      * @param list<Stop|array{float,float,float,float,float}> $stops
@@ -105,6 +107,10 @@ final class Brush
 
     public function toCData(): \FFI\CData
     {
+        if ($this->pointer !== null) {
+            return $this->pointer;
+        }
+
         $ffi = Ffi::get();
         $brush = $ffi->new('uiDrawBrush');
         $brush->Type = $this->type;
@@ -138,6 +144,8 @@ final class Brush
         }
 
         $this->cdata = $brush; // keep the struct alive for the draw call
-        return \FFI::addr($brush);
+        $this->pointer = \FFI::addr($brush);
+
+        return $this->pointer;
     }
 }

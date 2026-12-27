@@ -147,7 +147,11 @@ $dash = new class($ncpu) extends AreaDelegate {
         // Current 1-min load, right-aligned, colour-coded by saturation.
         $cur = $this->load[0];
         $sat = $this->ncpu > 0 ? $cur / $this->ncpu : 0.0;
-        $curColor = $sat >= 1.0 ? DANGER : ($sat >= 0.6 ? WARN : ACCENT);
+        $curColor = match (true) {
+            $sat >= 1.0 => DANGER,
+            $sat >= 0.6 => WARN,
+            default => ACCENT,
+        };
         $this->label($ctx, sprintf('%.2f', $cur), $w - $pad - 110, 10, 28.0, $curColor, TextWeight::Bold, 110, DrawTextAlign::Right);
         $this->label($ctx, 'load (1m)', $w - $pad - 110, 42, 11.0, MUTED, TextWeight::Normal, 110, DrawTextAlign::Right);
 
@@ -201,7 +205,7 @@ $dash = new class($ncpu) extends AreaDelegate {
                 $miniW - 24,
                 $miniH - 36,
                 $colors[$i],
-                $labels[$i] . sprintf('   %.2f', $this->load[$i]),
+                sprintf('%s   %.2f', $labels[$i], $this->load[$i]),
                 false,
             );
         }

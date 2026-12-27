@@ -33,7 +33,11 @@ final class TableModel
     /** Whether {@see free()} has already released the model (guards double-free). */
     private bool $freed = false;
 
-    /** Trampolines for the five vtable fields, retained against GC. */
+    /**
+     * Trampolines for the five vtable fields, retained against GC.
+     *
+     * @var array<string, callable>
+     */
     private array $callbacks = [];
 
     /** @var \WeakMap<Table,null>|null */
@@ -152,7 +156,7 @@ final class TableModel
                     $value = $delegate->cellValue($row, $column);
 
                     // A null return means "no value" for this cell (e.g. an empty
-                    // row-background colour) — fine for Color/String/Int, which libui
+                    // row-background color) — fine for Color/String/Int, which libui
                     // NULL-guards. Image is the exception (see imageValue()).
                     return match ($type) {
                         TableValueType::Int => $ffi->uiNewTableValueInt((int) $value),
@@ -172,14 +176,21 @@ final class TableModel
             self::guard(
                 static function () use ($delegate, $ffi, $row, $column, $value): void {
                     // $value is null when libui clears a cell (e.g. button columns).
-                    $marshalled = null;
+                    $marshaled = null;
                     if ($value !== null) {
                         $type = $ffi->uiTableValueGetType($value);
-                        $marshalled = $type === TableValueType::Int->value
-                            ? $ffi->uiTableValueInt($value)
-                            : Ffi::borrowedString($ffi->uiTableValueString($value));
+                        if ($type === TableValueType::Int->value) {
+                            $marshaled = $ffi->uiTableValueInt($value);
+                        } else {
+                            // PHP FFI marshals `const char *` directly to string|null, while
+                            // non-const/stubbed pointers arrive as ?\FFI\CData.
+                            /** @var \FFI\CData|string|null $raw */
+                            $raw = $ffi->uiTableValueString($value);
+                            $marshaled = $raw instanceof \FFI\CData ? Ffi::borrowedString($raw) : (string) $raw;
+                        }
                     }
-                    $delegate->setCellValue($row, $column, $marshalled);
+                    $delegate->setCellValue($row, $column, $marshaled);
+                    $delegate->cellValueChanged($row, $column);
                 },
                 null,
             );
@@ -209,7 +220,7 @@ final class TableModel
      * Marshal an Image-column cell value into a uiTableValue*.
      *
      * libui's image column dereferences the value with NO null guard (unlike the
-     * colour/string/int paths), so returning a C NULL for a missing image would
+     * color/string/int paths), so returning a C NULL for a missing image would
      * segfault the process. When a cell yields a non-Image we substitute a shared
      * 1x1 transparent fallback (lazily created, pinned via $fallback by reference)
      * and warn, turning a hard crash into a blank cell.

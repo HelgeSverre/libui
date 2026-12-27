@@ -6,6 +6,8 @@ namespace Libui\Tests;
 
 use Libui\Button;
 use Libui\Ffi;
+use Libui\Generated\Ui;
+use Libui\Generated\Window as GeneratedWindow;
 use Libui\Window;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -188,5 +190,54 @@ final class GeneratorRegressionTest extends LibuiTestCase
             $picker,
             'timeOnly() summary should describe the time picker',
         );
+    }
+
+    public function testTypedefCallbackParamsEmitCallableInFfiContracts(): void
+    {
+        foreach ([Ffi::root() . '/src/Generated/FfiFunctions.php', Ffi::root() . '/stubs/FFI.php'] as $path) {
+            $source = (string) file_get_contents($path);
+            $this->assertStringContainsString(
+                '@method void uiAttributedStringForEachAttribute(?\FFI\CData $s, callable $f, ?\FFI\CData $data)',
+                $source,
+                basename($path) . ' must type uiAttributedStringForEachAttributeFunc as callable',
+            );
+            $this->assertStringContainsString(
+                '@method void uiOpenTypeFeaturesForEach(?\FFI\CData $otf, callable $f, ?\FFI\CData $data)',
+                $source,
+                basename($path) . ' must type uiOpenTypeFeaturesForEachFunc as callable',
+            );
+        }
+    }
+
+    public function testFacadeDialogParentParamsAreTypedAsWindow(): void
+    {
+        foreach (['openFile', 'openFolder', 'saveFile', 'msgBox', 'msgBoxError'] as $methodName) {
+            $method = new \ReflectionMethod(Ui::class, $methodName);
+            $parentParam = $method->getParameters()[0];
+            $type = $parentParam->getType();
+
+            $this->assertInstanceOf(\ReflectionNamedType::class, $type);
+            $this->assertSame(Window::class, $type->getName(), "Ui::{$methodName}() must require Libui\\Window");
+        }
+    }
+
+    public function testGeneratedWindowKeepAboveAndTitlebarSignatures(): void
+    {
+        $keepAbove = new \ReflectionMethod(GeneratedWindow::class, 'keepAbove');
+        $keepAboveReturn = $keepAbove->getReturnType();
+        $this->assertInstanceOf(\ReflectionNamedType::class, $keepAboveReturn);
+        $this->assertSame('bool', $keepAboveReturn->getName());
+
+        $setKeepAbove = new \ReflectionMethod(GeneratedWindow::class, 'setKeepAbove');
+        $setKeepAboveType = $setKeepAbove->getParameters()[0]->getType();
+        $this->assertInstanceOf(\ReflectionNamedType::class, $setKeepAboveType);
+        $this->assertSame('bool', $setKeepAboveType->getName());
+
+        $setTitlebar = new \ReflectionMethod(GeneratedWindow::class, 'setTitlebar');
+        $titlebarParam = $setTitlebar->getParameters()[0];
+        $titlebarType = $titlebarParam->getType();
+        $this->assertInstanceOf(\ReflectionNamedType::class, $titlebarType);
+        $this->assertSame(\Libui\Control::class, $titlebarType->getName());
+        $this->assertTrue($titlebarParam->allowsNull(), 'Generated\\Window::setTitlebar() must allow null');
     }
 }

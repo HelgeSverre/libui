@@ -39,7 +39,6 @@ final class FfiMarshallingTest extends LibuiTestCase
     {
         $root = Ffi::root();
 
-        $this->assertIsString($root);
         // root() returns the package root (the directory containing src/), which
         // is the parent of this tests/ directory — independent of its folder name.
         $this->assertSame(\dirname(__DIR__), $root);
@@ -101,7 +100,6 @@ final class FfiMarshallingTest extends LibuiTestCase
 
         $this->assertInstanceOf(\FFI\CData::class, $opts);
         // Size varies by platform; just verify it's a positive integer
-        $this->assertIsInt(\FFI::sizeof($opts));
         $this->assertGreaterThan(0, \FFI::sizeof($opts));
     }
 
@@ -116,7 +114,6 @@ final class FfiMarshallingTest extends LibuiTestCase
         $text = Ffi::ownedString($textPtr);
 
         $this->assertSame('Test String', $text);
-        $this->assertIsString($text);
     }
 
     public function testFfiOwnedStringHandlesNull(): void
@@ -137,13 +134,25 @@ final class FfiMarshallingTest extends LibuiTestCase
         $text = Ffi::borrowedString($cString);
 
         $this->assertSame('hello', $text);
-        $this->assertIsString($text);
     }
 
     public function testFfiBorrowedStringHandlesNull(): void
     {
         $result = Ffi::borrowedString(null);
         $this->assertSame('', $result);
+    }
+
+    public function testFfiBorrowedStringAcceptsAutoMarshalledString(): void
+    {
+        $this->assertSame('hello', Ffi::borrowedString('hello'));
+
+        $attrStr = Ffi::get()->uiNewAttributedString('borrowed');
+        try {
+            $raw = Ffi::get()->uiAttributedStringString($attrStr);
+            $this->assertSame('borrowed', Ffi::borrowedString($raw));
+        } finally {
+            Ffi::get()->uiFreeAttributedString($attrStr);
+        }
     }
 
     public function testLibPathResolvesCorrectLibrary(): void
@@ -209,6 +218,48 @@ final class FfiMarshallingTest extends LibuiTestCase
 
         $this->assertStringContainsString('composer regen', $message);
         $this->assertStringContainsString('libui.gen.h', $message);
+    }
+
+    public function testMissingLibMessageReportsActualRelativePaths(): void
+    {
+        $reflection = new \ReflectionClass(Ffi::class);
+        $candidates = $reflection->getMethod('relativeLibCandidates');
+        $formatMessage = $reflection->getMethod('missingLibMessage');
+
+        $cases = [
+            ['Darwin',  'arm64',   'lib/darwin/libui.dylib'],
+            ['Darwin',  'x86_64',  'lib/darwin/libui.dylib'],
+            ['Windows', 'AMD64',   'lib/windows-x86_64/libui.dll'],
+            ['Linux',   'x86_64',  'lib/linux-x86_64/libui.so'],
+            ['Linux',   'aarch64', 'lib/linux-aarch64/libui.so'],
+        ];
+
+        foreach ($cases as [$osFamily, $arch, $expectedRelative]) {
+            $resolved = $candidates->invoke(null, $osFamily, $arch);
+            $this->assertSame($expectedRelative, $resolved[0]);
+
+            $message = (string) $formatMessage->invoke(null, $resolved[0]);
+            $this->assertStringContainsString("Expected: {$expectedRelative}", $message);
+            $this->assertStringNotContainsString('macOS (universal)', $message);
+            $this->assertStringNotContainsString('Linux ARM64', $message);
+            $this->assertStringNotContainsString('Windows x86_64', $message);
+        }
+    }
+
+    public function testIsMainRunningReflectsEventLoopState(): void
+    {
+        $runningInside = false;
+
+        $this->assertFalse(Ffi::isMainRunning());
+
+        Ffi::queueMain(static function () use (&$runningInside): void {
+            $runningInside = Ffi::isMainRunning();
+            Ffi::quit();
+        });
+        Ffi::main();
+
+        $this->assertTrue($runningInside);
+        $this->assertFalse(Ffi::isMainRunning());
     }
 
     public function testRetainedCallbacksAreStored(): void
@@ -286,13 +337,12 @@ final class FfiMarshallingTest extends LibuiTestCase
     {
         $ffi = Ffi::get();
 
-        // Verify some core libui functions are bound by checking they can be called
-        // (FFI methods are not detectable via method_exists)
-        $this->assertIsCallable([$ffi, 'uiInit']);
-        $this->assertIsCallable([$ffi, 'uiMain']);
-        $this->assertIsCallable([$ffi, 'uiQuit']);
-        $this->assertIsCallable([$ffi, 'uiNewButton']);
-        $this->assertIsCallable([$ffi, 'uiNewWindow']);
+        // Verify core libui functions are bound on the FFI instance
+        // (FFI methods are dynamic and not detectable via method_exists).
+        foreach (['uiInit', 'uiMain', 'uiQuit', 'uiNewButton', 'uiNewWindow'] as $fn) {
+            /** @var string $fn */
+            $this->assertTrue(\is_callable([$ffi, $fn]), "Expected FFI function {$fn} to be callable");
+        }
     }
 
     public function testFfiCdefAcceptsGeneratedHeader(): void

@@ -36,7 +36,7 @@ abstract class TableModelDelegate
     /**
      * The value to display at a cell. Return a string for String columns, an int
      * for Int/checkbox/progress columns, a {@see Color} for Color columns, or an
-     * {@see Image} for Image columns (marshalled into the matching uiTableValue).
+     * {@see Image} for Image columns (marshaled into the matching uiTableValue).
      * bool is accepted for checkbox columns and cast to 0/1 via the Int branch.
      */
     abstract public function cellValue(int $row, int $column): string|int|bool|Color|Image|null;
@@ -50,6 +50,10 @@ abstract class TableModelDelegate
     /**
      * Whether a cell is editable. Defaults to null (not editable).
      * Return true for editable cells, false for read-only.
+     *
+     * @deprecated Not invoked by libui; control editability by passing an Int model column
+     *             (returning 0/1 per row) or {@see Table::ALWAYS_EDITABLE} / {@see Table::NEVER_EDITABLE}
+     *             when appending columns to {@see Table}.
      */
     public function cellEditable(int $row, int $column): ?bool
     {

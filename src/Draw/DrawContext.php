@@ -39,18 +39,21 @@ final class DrawContext
         return $this->ctx;
     }
 
-    public function fill(Path $path, Brush $brush): void
+    public function fill(Path $path, Brush|Color $paint): void
     {
-        // libui takes the brush/stroke structs by pointer.
-        Ffi::get()->uiDrawFill($this->handle(), $path->drawingHandle(), $brush->toCData());
+        // Retain the coerced Brush in a local variable so its uiDrawBrush CData
+        // stays alive for the duration of the native uiDrawFill call.
+        $resolved = self::brush($paint);
+        Ffi::get()->uiDrawFill($this->handle(), $path->drawingHandle(), $resolved->toCData());
     }
 
-    public function stroke(Path $path, Brush $brush, StrokeParams $stroke): void
+    public function stroke(Path $path, Brush|Color $paint, StrokeParams $stroke): void
     {
+        $resolved = self::brush($paint);
         Ffi::get()->uiDrawStroke(
             $this->handle(),
             $path->drawingHandle(),
-            $brush->toCData(),
+            $resolved->toCData(),
             $stroke->toCData(),
         );
     }
@@ -60,25 +63,33 @@ final class DrawContext
      *
      *   $ctx->fillPath(Brush::rgb(0x0F172A), fn (Path $p) => $p->addRectangle(0, 0, $w, $h));
      */
-    public function fillPath(Brush $brush, callable $build, DrawFillMode $fillMode = DrawFillMode::Winding): void
+    public function fillPath(Brush|Color $paint, callable $build, DrawFillMode $fillMode = DrawFillMode::Winding): void
     {
         $path = new Path($fillMode);
-        $build($path);
-        $path->end();
-        $this->fill($path, $brush);
+        try {
+            $build($path);
+            $path->end();
+            $this->fill($path, $paint);
+        } finally {
+            $path->free();
+        }
     }
 
     /** Build a path with $build, stroke it, and free it. */
     public function strokePath(
-        Brush $brush,
+        Brush|Color $paint,
         StrokeParams $stroke,
         callable $build,
         DrawFillMode $fillMode = DrawFillMode::Winding,
     ): void {
         $path = new Path($fillMode);
-        $build($path);
-        $path->end();
-        $this->stroke($path, $brush, $stroke);
+        try {
+            $build($path);
+            $path->end();
+            $this->stroke($path, $paint, $stroke);
+        } finally {
+            $path->free();
+        }
     }
 
     /** Coerce a paint argument to a Brush (Color -> solid Brush). */
@@ -89,29 +100,52 @@ final class DrawContext
 
     public function fillRect(float $x, float $y, float $width, float $height, Brush|Color $paint): void
     {
-        $this->fillPath(self::brush($paint), static fn (Path $p) => $p->addRectangle($x, $y, $width, $height));
+        $this->fillPath($paint, static fn (Path $p) => $p->addRectangle($x, $y, $width, $height));
     }
 
     public function strokeRect(float $x, float $y, float $width, float $height, Brush|Color $paint, ?StrokeParams $stroke = null): void
     {
         $this->strokePath(
-            self::brush($paint),
+            $paint,
             $stroke ?? StrokeParams::solid(1.0),
             static fn (Path $p) => $p->addRectangle($x, $y, $width, $height),
         );
     }
 
+    public function fillRoundedRect(float $x, float $y, float $width, float $height, float $radius, Brush|Color $paint): void
+    {
+        $this->fillPath($paint, static fn (Path $p) => $p->roundedRect($x, $y, $width, $height, $radius));
+    }
+
+    public function strokeRoundedRect(float $x, float $y, float $width, float $height, float $radius, Brush|Color $paint, ?StrokeParams $stroke = null): void
+    {
+        $this->strokePath(
+            $paint,
+            $stroke ?? StrokeParams::solid(1.0),
+            static fn (Path $p) => $p->roundedRect($x, $y, $width, $height, $radius),
+        );
+    }
+
     public function fillCircle(float $cx, float $cy, float $radius, Brush|Color $paint): void
     {
-        $this->fillPath(self::brush($paint), static fn (Path $p) => $p->circle($cx, $cy, $radius));
+        $this->fillPath($paint, static fn (Path $p) => $p->circle($cx, $cy, $radius));
     }
 
     public function strokeCircle(float $cx, float $cy, float $radius, Brush|Color $paint, ?StrokeParams $stroke = null): void
     {
         $this->strokePath(
-            self::brush($paint),
+            $paint,
             $stroke ?? StrokeParams::solid(1.0),
             static fn (Path $p) => $p->circle($cx, $cy, $radius),
+        );
+    }
+
+    public function drawLine(float $x0, float $y0, float $x1, float $y1, Brush|Color $paint, ?StrokeParams $stroke = null): void
+    {
+        $this->strokePath(
+            $paint,
+            $stroke ?? StrokeParams::solid(1.0),
+            static fn (Path $p) => $p->line($x0, $y0, $x1, $y1),
         );
     }
 
@@ -145,8 +179,14 @@ final class DrawContext
         Ffi::get()->uiDrawText($this->handle(), $layout->handle(), $x, $y);
     }
 
+    /** Draw a laid-out text block with its top-left corner at ($x, $y). Alias of {@see text()}. */
+    public function drawText(TextLayout $layout, float $x, float $y): void
+    {
+        $this->text($layout, $x, $y);
+    }
+
     /**
-     * Convenience for the common case: draw a single string in one colour and
+     * Convenience for the common case: draw a single string in one color and
      * font at ($x, $y) — no manual AttributedString / TextLayout dance.
      *
      * Pass $width to wrap/align within a box (needed for Center/Right alignment);
@@ -164,8 +204,14 @@ final class DrawContext
         DrawTextAlign $align = DrawTextAlign::Left,
     ): void {
         $string = new AttributedString();
-        $string->append($text, Attribute::fromColor(Color::from($color)));
-        $layout = new TextLayout($string, $font, $width ?? 1.0e6, $align);
-        $this->text($layout, $x, $y);
+        $layout = null;
+        try {
+            $string->append($text, Attribute::fromColor(Color::from($color)));
+            $layout = new TextLayout($string, $font, $width ?? 1.0e6, $align);
+            $this->text($layout, $x, $y);
+        } finally {
+            $layout?->free();
+            $string->free();
+        }
     }
 }

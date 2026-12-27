@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Libui;
 
 /**
- * Image widget and helper for working with uiImage.
+ * Image helper for working with uiImage.
  *
  * This class wraps libui-ng's uiImage type, which represents a bitmap that can be
- * displayed in a Table's image column or drawn in an Area.
+ * displayed in a Table's image column.
  */
 final class Image
 {
@@ -32,6 +32,9 @@ final class Image
      */
     public function __construct(float $width, float $height)
     {
+        if (! \is_finite($width) || ! \is_finite($height) || $width <= 0.0 || $height <= 0.0) {
+            throw new \InvalidArgumentException(\sprintf('Image dimensions must be positive, got %gx%g', $width, $height));
+        }
         Ffi::assertInitialized();
         $this->handle = Ffi::get()->uiNewImage($width, $height);
         Lifecycle::registerImage($this);
@@ -43,6 +46,14 @@ final class Image
     public function handle(): ?\FFI\CData
     {
         return $this->handle;
+    }
+
+    /**
+     * Returns whether this image has already been freed.
+     */
+    public function isFreed(): bool
+    {
+        return $this->freed;
     }
 
     /**
@@ -59,7 +70,7 @@ final class Image
             return;
         }
         $this->freed = true;
-        if (isset($this->handle) && ! \FFI::isNull($this->handle)) {
+        if ($this->handle !== null && ! \FFI::isNull($this->handle)) {
             Ffi::get()->uiFreeImage($this->handle);
             $this->handle = null;
         }
@@ -76,10 +87,10 @@ final class Image
      * @param int $pixelHeight The height of the pixel data in pixels
      * @param int $byteStride The byte stride (distance between row starts, typically 4 * pixelWidth)
      */
-    public function append(string $pixels, int $pixelWidth, int $pixelHeight, int $byteStride): void
+    public function append(string $pixels, int $pixelWidth, int $pixelHeight, int $byteStride): static
     {
         if ($this->handle === null) {
-            throw new \RuntimeException('Cannot append to a freed image');
+            throw new \LogicException('Cannot append to a freed image');
         }
         if ($pixelWidth <= 0 || $pixelHeight <= 0) {
             throw new \InvalidArgumentException("Pixel dimensions must be positive, got {$pixelWidth}x{$pixelHeight}");
@@ -98,6 +109,8 @@ final class Image
         \FFI::memcpy($buf, $pixels, \strlen($pixels));
 
         $ffi->uiImageAppend($this->handle, $buf, $pixelWidth, $pixelHeight, $byteStride);
+
+        return $this;
     }
 
     /**
@@ -123,7 +136,7 @@ final class Image
             throw new \RuntimeException("Unable to read PNG file: {$path}");
         }
 
-        [$width, $height, $type] = $imageInfo;
+        [$width, $height] = $imageInfo;
 
         $gdImage = @imagecreatefrompng($path);
         if ($gdImage === false) {
@@ -139,21 +152,30 @@ final class Image
             $gdImage = $trueColor;
         }
 
-        $pixelData = '';
-        for ($y = 0; $y < $height; $y++) {
-            for ($x = 0; $x < $width; $x++) {
-                $rgba = imagecolorat($gdImage, $x, $y);
-                $r = ($rgba >> 16) & 0xFF;
-                $g = ($rgba >> 8) & 0xFF;
-                $b = $rgba & 0xFF;
-                // GD stores alpha as 0-127 (0 = opaque, 127 = transparent); scale
-                // to libui's straight 0-255 RGBA (255 = opaque).
-                $gdAlpha = ($rgba >> 24) & 0x7F;
-                $a = 255 - (int) round(($gdAlpha * 255) / 127);
-
-                $pixelData .= \chr($r) . \chr($g) . \chr($b) . \chr($a);
+        // GD stores alpha as 0-127 (0 = opaque, 127 = transparent); map once to
+        // libui's straight 0-255 RGBA (255 = opaque).
+        /** @var array<int, int>|null $alphaMap */
+        static $alphaMap = null;
+        if ($alphaMap === null) {
+            $alphaMap = [];
+            for ($i = 0; $i <= 127; $i++) {
+                $alphaMap[$i] = 255 - (int) \round(($i * 255) / 127);
             }
         }
+
+        $rows = [];
+        for ($y = 0; $y < $height; $y++) {
+            $row = [];
+            for ($x = 0; $x < $width; $x++) {
+                $rgba = imagecolorat($gdImage, $x, $y);
+                $row[] = ($rgba >> 16) & 0xFF;
+                $row[] = ($rgba >> 8) & 0xFF;
+                $row[] = $rgba & 0xFF;
+                $row[] = $alphaMap[($rgba >> 24) & 0x7F];
+            }
+            $rows[] = \pack('C*', ...$row);
+        }
+        $pixelData = \implode('', $rows);
 
         $image = new static((float) $width, (float) $height);
         $byteStride = 4 * $width; // 4 bytes per pixel (RGBA)

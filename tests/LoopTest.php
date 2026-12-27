@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace Libui\Tests;
 
+use Libui\App;
 use Libui\Ffi;
 use Libui\Loop;
+use Libui\Window;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 
 /**
  * Behavioural tests for the {@see Loop} async helpers.
@@ -39,7 +43,7 @@ final class LoopTest extends LibuiTestCase
             $count++;
         });
         // Stop well after the one-shot would have fired (and possibly repeated, if buggy).
-        Loop::delay(60, static fn () => Loop::stop());
+        Loop::delay(60, Loop::stop(...));
         Loop::run();
 
         $this->assertSame(1, $count, 'delay() must fire exactly once');
@@ -54,7 +58,7 @@ final class LoopTest extends LibuiTestCase
         });
         Loop::cancel($id);
 
-        Loop::delay(80, static fn () => Loop::stop());
+        Loop::delay(80, Loop::stop(...));
         Loop::run();
 
         $this->assertFalse($ran, 'a delay cancelled before it fires must not invoke its callback');
@@ -68,7 +72,7 @@ final class LoopTest extends LibuiTestCase
             $ticks++;
             return $ticks < 3; // stop after the 3rd tick
         });
-        Loop::delay(120, static fn () => Loop::stop());
+        Loop::delay(120, Loop::stop(...));
         Loop::run();
 
         $this->assertSame(3, $ticks, 'repeat() should stop firing once the callback returns false');
@@ -86,14 +90,14 @@ final class LoopTest extends LibuiTestCase
         Loop::delay(40, static function () use ($id): void {
             Loop::cancel($id);
         });
-        Loop::delay(120, static fn () => Loop::stop());
+        Loop::delay(120, Loop::stop(...));
         Loop::run();
 
         $ticksAtCancel = $ticks;
         $this->assertGreaterThanOrEqual(1, $ticks, 'repeat() should fire before being cancelled');
 
         // Give the loop more time and confirm no further ticks happened.
-        Loop::delay(60, static fn () => Loop::stop());
+        Loop::delay(60, Loop::stop(...));
         Loop::run();
         $this->assertSame($ticksAtCancel, $ticks, 'no further ticks should occur after cancel()');
     }
@@ -109,7 +113,7 @@ final class LoopTest extends LibuiTestCase
                 Loop::cancel($id);
             }
         });
-        Loop::delay(120, static fn () => Loop::stop());
+        Loop::delay(120, Loop::stop(...));
         Loop::run();
 
         $this->assertSame(2, $ticks, 'a repeat callback cancelling itself stops after the current tick');
@@ -157,5 +161,68 @@ final class LoopTest extends LibuiTestCase
         Loop::cancel($b);
 
         $this->assertNotSame($a, $b, 'each scheduled timer should get a distinct id');
+    }
+
+    public function testIsRunningIsTrueInsideFfiMain(): void
+    {
+        $insideMain = false;
+
+        Ffi::queueMain(static function () use (&$insideMain): void {
+            $insideMain = Loop::isRunning();
+            Ffi::quit();
+        });
+        Ffi::main();
+
+        $this->assertTrue($insideMain, 'Loop::isRunning() should be true inside Ffi::main()');
+        $this->assertFalse(Loop::isRunning());
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testIsRunningIsTrueInsideWindowRun(): void
+    {
+        $window = new Window('Loop state', 100, 100, false);
+        $insideWindowRun = false;
+
+        Loop::defer(static function () use (&$insideWindowRun): void {
+            $insideWindowRun = Loop::isRunning();
+            Loop::stop();
+        });
+        $window->run();
+
+        $this->assertTrue($insideWindowRun, 'Loop::isRunning() should be true inside Window::run()');
+        $this->assertFalse(Loop::isRunning());
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testIsRunningIsTrueInsideAppRun(): void
+    {
+        $window = new Window('App loop state', 100, 100, false);
+        $insideAppRun = false;
+
+        Loop::defer(static function () use (&$insideAppRun): void {
+            $insideAppRun = Loop::isRunning();
+            Loop::stop();
+        });
+        App::new()->window($window)->run();
+
+        $this->assertTrue($insideAppRun, 'Loop::isRunning() should be true inside App::run()');
+        $this->assertFalse(Loop::isRunning());
+    }
+
+    public function testResetClearsTrackedTimers(): void
+    {
+        $fired = false;
+
+        Loop::delay(20, static function () use (&$fired): void {
+            $fired = true;
+        });
+        Loop::reset();
+
+        Loop::delay(50, Loop::stop(...));
+        Loop::run();
+
+        $this->assertFalse($fired, 'Loop::reset() must clear previously tracked timers');
     }
 }

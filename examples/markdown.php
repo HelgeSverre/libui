@@ -131,7 +131,7 @@ function inline(string $text, float $size, array $color, TextWeight $weight = Te
     $s = new AttributedString();
     $parts = preg_split('/(\*\*.+?\*\*|`[^`]+`|\*[^*]+\*)/', $text, -1, \PREG_SPLIT_DELIM_CAPTURE | \PREG_SPLIT_NO_EMPTY);
 
-    foreach ($parts ?: [$text] as $part) {
+    foreach ($parts !== false && $parts !== [] ? $parts : [$text] as $part) {
         if (str_starts_with($part, '**') && str_ends_with($part, '**')) {
             $s->append(substr($part, 2, -2), Attribute::size($size), Attribute::color(...$color), Attribute::weight(TextWeight::Bold));
         } elseif (str_starts_with($part, '`') && str_ends_with($part, '`')) {

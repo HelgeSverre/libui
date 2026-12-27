@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Libui\Text;
 
 use Libui\Ffi;
+use Libui\Lifecycle;
 
 /**
  * A string with per-range styling, wrapping uiAttributedString*.
@@ -31,7 +32,7 @@ final class AttributedString
         self::assertText($initial);
         $this->string = Ffi::get()->uiNewAttributedString($initial);
         $this->freed = false;
-        \Libui\Lifecycle::registerDrawingResource($this);
+        Lifecycle::registerDrawingResource($this);
     }
 
     public function handle(): \FFI\CData
@@ -62,8 +63,7 @@ final class AttributedString
         if ($offset < 0 || $offset > $length) {
             throw new \OutOfBoundsException('Text byte offset out of range: ' . $offset);
         }
-        $text = Ffi::get()->uiAttributedStringString($this->handle());
-        if ($offset < $length && (\ord($text[$offset]) & 0xC0) === 0x80) {
+        if ($offset < $length && (\ord($this->text()[$offset]) & 0xC0) === 0x80) {
             throw new \InvalidArgumentException('Text offsets must be on UTF-8 code-point boundaries.');
         }
     }
@@ -89,6 +89,17 @@ final class AttributedString
         return $this->len();
     }
 
+    /** The plain UTF-8 text of this attributed string. */
+    public function text(): string
+    {
+        // PHP FFI automatically marshals `const char *` returns to PHP string|null,
+        // while the generated stub types C pointers as ?\FFI\CData.
+        /** @var \FFI\CData|string|null $raw */
+        $raw = Ffi::get()->uiAttributedStringString($this->handle());
+
+        return $raw instanceof \FFI\CData ? Ffi::borrowedString($raw) : $raw ?? '';
+    }
+
     public function insert(string $text, int $at): self
     {
         self::assertText($text);
@@ -97,13 +108,21 @@ final class AttributedString
         return $this;
     }
 
-    public function delete_(int $start, int $end): self
+    public function delete(int $start, int $end): self
     {
         $this->assertRange($start, $end);
         if ($start !== $end) {
             Ffi::get()->uiAttributedStringDelete($this->handle(), $start, $end);
         }
         return $this;
+    }
+
+    /**
+     * @deprecated Use {@see self::delete()} instead.
+     */
+    public function delete_(int $start, int $end): self
+    {
+        return $this->delete($start, $end);
     }
 
     public function appendUnattributed(string $text): self

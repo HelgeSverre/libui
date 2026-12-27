@@ -10,20 +10,20 @@ namespace Libui;
  */
 class ColorButton extends Generated\ColorButton implements HasValue
 {
-    /** The selected colour, for generic binding. */
+    /** The selected color, for generic binding. */
     public function value(): Color
     {
         return $this->getColor();
     }
 
-    /** Set the colour from a {@see Color} or an `[r,g,b(,a)]` array. */
+    /** Set the color from a {@see Color} or an `[r,g,b(,a)]` array. */
     public function setValue(mixed $value): static
     {
         return $this->setColor($value instanceof Color ? $value : Color::from($value));
     }
 
     /**
-     * Set the button colour from a {@see Color}, or from raw 0..1 float channels
+     * Set the button color from a {@see Color}, or from raw 0..1 float channels
      * (the generated signature still works).
      */
     public function setColor(Color|float $r, float $g = 0.0, float $b = 0.0, float $a = 1.0): static
@@ -36,7 +36,7 @@ class ColorButton extends Generated\ColorButton implements HasValue
     }
 
     /**
-     * The currently selected colour as a {@see Color}, wrapping the generated
+     * The currently selected color as a {@see Color}, wrapping the generated
      * output-pointer getter.
      */
     public function getColor(): Color

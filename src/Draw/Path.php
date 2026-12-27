@@ -6,6 +6,7 @@ namespace Libui\Draw;
 
 use Libui\Ffi;
 use Libui\Generated\Enum\DrawFillMode;
+use Libui\Lifecycle;
 
 /**
  * A vector path, built then filled/stroked into a DrawContext.
@@ -37,7 +38,7 @@ final class Path
         Ffi::assertInitialized();
         $this->path = Ffi::get()->uiDrawNewPath($fillMode->value);
         $this->freed = false;
-        \Libui\Lifecycle::registerDrawingResource($this);
+        Lifecycle::registerDrawingResource($this);
     }
 
     public function handle(): \FFI\CData
@@ -86,15 +87,23 @@ final class Path
     public function closeFigure(): self
     {
         Ffi::get()->uiDrawPathCloseFigure($this->mutableHandle());
-        $this->curX = $this->curY = null;
+        $this->curX = null;
+        $this->curY = null;
         return $this;
     }
 
     public function addRectangle(float $x, float $y, float $width, float $height): self
     {
         Ffi::get()->uiDrawPathAddRectangle($this->mutableHandle(), $x, $y, $width, $height);
-        $this->curX = $this->curY = null;
+        $this->curX = null;
+        $this->curY = null;
         return $this;
+    }
+
+    /** Add a rectangle figure. Alias of {@see addRectangle()}. */
+    public function rect(float $x, float $y, float $width, float $height): self
+    {
+        return $this->addRectangle($x, $y, $width, $height);
     }
 
     /**
@@ -104,7 +113,8 @@ final class Path
     public function newFigureWithArc(float $xCenter, float $yCenter, float $radius, float $startAngle, float $sweep, bool $negative = false): self
     {
         Ffi::get()->uiDrawPathNewFigureWithArc($this->mutableHandle(), $xCenter, $yCenter, $radius, $startAngle, $sweep, (int) $negative);
-        $this->curX = $this->curY = null;
+        $this->curX = null;
+        $this->curY = null;
         return $this;
     }
 
@@ -112,7 +122,8 @@ final class Path
     public function arcTo(float $xCenter, float $yCenter, float $radius, float $startAngle, float $sweep, bool $negative = false): self
     {
         Ffi::get()->uiDrawPathArcTo($this->mutableHandle(), $xCenter, $yCenter, $radius, $startAngle, $sweep, (int) $negative);
-        $this->curX = $this->curY = null;
+        $this->curX = null;
+        $this->curY = null;
         return $this;
     }
 
@@ -126,14 +137,12 @@ final class Path
     }
 
     /**
-     * Add an arc to the current figure (angles in radians, clockwise; $negative
-     * sweeps the other way). This starts a new figure if one isn't active.
+     * Start a new figure on an arc (angles in radians, clockwise; $negative
+     * sweeps the other way). Alias of {@see newFigureWithArc()}.
      */
     public function arc(float $xCenter, float $yCenter, float $radius, float $startAngle, float $sweep, bool $negative = false): self
     {
-        Ffi::get()->uiDrawPathNewFigureWithArc($this->mutableHandle(), $xCenter, $yCenter, $radius, $startAngle, $sweep, (int) $negative);
-        $this->curX = $this->curY = null;
-        return $this;
+        return $this->newFigureWithArc($xCenter, $yCenter, $radius, $startAngle, $sweep, $negative);
     }
 
     /** A standalone line segment as its own figure. */
@@ -188,7 +197,7 @@ final class Path
         // Start at the top edge, just right of the top-left corner.
         $this->newFigure($x + $r, $y);
         $this->lineTo($right - $r, $y);
-        // top-right corner: centre ($right-$r, $y+$r), from -90deg sweeping +90deg
+        // top-right corner: center ($right-$r, $y+$r), from -90deg sweeping +90deg
         $this->arcTo($right - $r, $y + $r, $r, -\M_PI / 2, \M_PI / 2, false);
         $this->lineTo($right, $bottom - $r);
         $this->arcTo($right - $r, $bottom - $r, $r, 0.0, \M_PI / 2, false);
@@ -212,7 +221,7 @@ final class Path
     {
         if ($this->curX === null || $this->curY === null) {
             throw new \LogicException(
-                'Path::quadTo() needs a current point — call newFigure(), lineTo(), ' . 'or bezierTo() before it (arcs and rectangles leave it undefined).',
+                'Path::quadTo() needs a current point — call newFigure(), lineTo(), or bezierTo() before it (arcs and rectangles leave it undefined).',
             );
         }
 
@@ -238,7 +247,7 @@ final class Path
         return $this;
     }
 
-    /** Finalise the path; required before it can be drawn. */
+    /** Finalize the path; required before it can be drawn. */
     public function end(): self
     {
         $this->handle();

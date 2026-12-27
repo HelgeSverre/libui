@@ -27,8 +27,8 @@ final class RichText
 
     public function append(string $text, ?TextStyle $style = null): self
     {
-        $style ??= $this->defaultStyle;
-        $this->string->append($text, ...$style->attributes());
+        $resolved = $style === null ? $this->defaultStyle : $this->defaultStyle->merge($style);
+        $this->string->append($text, ...$resolved->attributes());
         return $this;
     }
 
@@ -46,10 +46,11 @@ final class RichText
     public function measure(float $width, DrawTextAlign $align = DrawTextAlign::Left): array
     {
         $layout = $this->layout($width, $align);
-        $extents = $layout->extents();
-        $layout->free();
-
-        return $extents;
+        try {
+            return $layout->extents();
+        } finally {
+            $layout->free();
+        }
     }
 
     public function height(float $width, DrawTextAlign $align = DrawTextAlign::Left): float

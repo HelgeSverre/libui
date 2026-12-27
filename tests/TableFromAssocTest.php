@@ -73,7 +73,7 @@ final class TableFromAssocTest extends LibuiTestCase
     public function testHeaderNormalisationYieldsStringHeadersAndColumnCount(): void
     {
         // Mirror fromRows()'s normalisation step on integer headers.
-        $headers = array_values(array_map(static fn (mixed $h): string => (string) $h, [0, 1, 2]));
+        $headers = array_map(static fn (mixed $h): string => (string) $h, [0, 1, 2]);
         $delegate = new ArrayTableModelDelegate([['a', 'b', 'c']], $headers);
 
         $this->assertSame(['0', '1', '2'], $delegate->headers());

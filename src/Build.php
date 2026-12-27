@@ -6,8 +6,9 @@ namespace Libui;
 
 /**
  * Declarative, fluent constructors for the common container widgets. Layers over
- * the existing public APIs of {@see Box}, {@see Form} and {@see Window} to cut the
- * positional append() boilerplate of an imperative layout.
+ * the existing public APIs of {@see Box}, {@see Form}, {@see Group}, {@see Tab},
+ * and {@see Window} to cut the positional append() boilerplate of an imperative
+ * layout.
  *
  * Example:
  *
@@ -15,7 +16,7 @@ namespace Libui;
  *
  *     $form = Build::form([
  *         'Name'  => new Entry(),
- *         'Email' => new Entry(),
+ *         'Notes' => Build::stretchy(new MultilineEntry()),
  *     ]);
  *
  *     $layout = Build::vbox(
@@ -27,15 +28,15 @@ namespace Libui;
  *     $window = Build::window('Demo', 640, 480, $layout);
  *     $window->run();
  *
- * All children of a box may be passed as a bare {@see Control} (non-stretchy) or
- * wrapped to mark them stretchy via {@see Build::stretchy()}.
+ * Children of a box or form may be passed as a bare {@see Control} (non-stretchy)
+ * or wrapped to mark them stretchy via {@see Build::stretchy()}.
  */
 final class Build
 {
     /**
-     * Marks a control as stretchy for {@see Build::vbox()} / {@see Build::hbox()}.
-     * The returned shape is an internal marker consumed by those methods — treat
-     * it as opaque.
+     * Marks a control as stretchy for {@see Build::vbox()}, {@see Build::hbox()},
+     * or {@see Build::form()}. The returned shape is an internal marker consumed
+     * by those methods — treat it as opaque.
      *
      * @return array{stretchy: true, control: Control}
      */
@@ -70,19 +71,46 @@ final class Build
     }
 
     /**
-     * Labelled form built from a `title => control` map, in iteration order.
+     * Labeled form built from a `title => control` map, in iteration order.
+     * Values may be a bare {@see Control} (non-stretchy) or a
+     * {@see Build::stretchy()} marker.
      *
-     * @param array<string, Control> $fields
+     * @param array<string, Control|array{stretchy: true, control: Control}> $fields
      */
     public static function form(array $fields): Form
     {
-        $form = new Form();
-        $form->setPadded(true);
-        foreach ($fields as $title => $control) {
-            $form->append($title, $control);
+        $form = new Form(padded: true);
+        foreach ($fields as $title => $field) {
+            if ($field instanceof Control) {
+                $form->append($title, $field);
+            } else {
+                $form->appendStretchy($title, $field['control']);
+            }
         }
 
         return $form;
+    }
+
+    /**
+     * Titled group with its single child set. Margins are on by default.
+     */
+    public static function group(string $title, Control $child, bool $margined = true): Group
+    {
+        $group = new Group($title, $margined);
+        $group->setChild($child);
+
+        return $group;
+    }
+
+    /**
+     * Tab container built from a `title => control` map, in iteration order.
+     * Margins are on by default for every page.
+     *
+     * @param array<string, Control> $pages
+     */
+    public static function tabs(array $pages, bool $margined = true): Tab
+    {
+        return new Tab()->pages($pages, $margined);
     }
 
     /**
@@ -94,8 +122,9 @@ final class Build
         int $height,
         Control $child,
         bool $margined = true,
+        bool $hasMenubar = false,
     ): Window {
-        $window = new Window($title, $width, $height);
+        $window = new Window($title, $width, $height, $hasMenubar);
         $window->setMargined($margined);
         $window->setChild($child);
 
@@ -103,7 +132,7 @@ final class Build
     }
 
     /**
-     * Append each child to $box, honouring the {@see Build::stretchy()} marker.
+     * Append each child to $box, honoring the {@see Build::stretchy()} marker.
      *
      * @param array<int, Control|array{stretchy: true, control: Control}> $children
      */

@@ -7,6 +7,9 @@ namespace Libui\Tests;
 use Libui\Button;
 use Libui\Control;
 use Libui\Ffi;
+use Libui\Generated\MenuItem;
+use Libui\Testing\Inspect;
+use Libui\Tests\Support\SwallowFilter;
 use Libui\Window;
 use PHPUnit\Framework\Attributes\Group;
 
@@ -23,12 +26,14 @@ final class CallbackTest extends LibuiTestCase
         $called = false;
         $button = new Button('Click me');
 
-        $button->onClicked(static function () use (&$called): void {
-            $called = true;
+        $registered = Inspect::callbacksRegisteredBy(static function () use ($button, &$called): void {
+            $button->onClicked(static function () use (&$called): void {
+                $called = true;
+            });
         });
 
-        // The callback should be bound without error
-        $this->assertTrue(true, 'onClicked should bind without error');
+        $this->assertSame(1, $registered);
+        $this->assertFalse($called);
     }
 
     public function testButtonOnClickedReturnsThisForChaining(): void
@@ -59,15 +64,9 @@ final class CallbackTest extends LibuiTestCase
 
     public function testMenuItemOnClickedBindsCallbackWithWindowParameter(): void
     {
-        // Note: We can't easily test MenuItem without a full menu setup,
-        // but we can verify the binding works
-
-        // This would normally require creating a menu, menu item, and window
-        // For now, just verify the method signature exists
-        $this->assertTrue(
-            method_exists(\Libui\Generated\MenuItem::class, 'onClicked'),
-            'MenuItem should have onClicked method',
-        );
+        $reflection = new \ReflectionClass(MenuItem::class);
+        $this->assertTrue($reflection->hasMethod('onClicked'), 'MenuItem should have onClicked method');
+        $this->assertCount(1, $reflection->getMethod('onClicked')->getParameters());
     }
 
     public function testControlKeepRetainsClosure(): void
@@ -107,14 +106,16 @@ final class CallbackTest extends LibuiTestCase
     public function testCallbackWithUseVariablesIsRetained(): void
     {
         $externalValue = 'test';
+        $captured = null;
         $button = new Button('Click');
 
-        $button->onClicked(static function () use ($externalValue): void {
+        $button->onClicked(static function () use ($externalValue, &$captured): void {
             // The closure captures $externalValue
             // This should be retained properly
+            $captured = $externalValue;
         });
 
-        $this->assertTrue(true, 'Callback with use variables should bind');
+        $this->assertNull($captured, 'Callback with use variables should bind without firing immediately');
     }
 
     public function testCallbackWithObjectReferenceIsRetained(): void
@@ -126,9 +127,10 @@ final class CallbackTest extends LibuiTestCase
 
         $button->onClicked(static function () use ($object): void {
             // The closure captures the object
+            $object->value++;
         });
 
-        $this->assertTrue(true, 'Callback with object reference should bind');
+        $this->assertSame(42, $object->value, 'Callback with object reference should bind');
     }
 
     public function testMultipleCallbacksOnSameWidgetAreAllRetained(): void
@@ -136,17 +138,17 @@ final class CallbackTest extends LibuiTestCase
         $button = new Button('Click');
         $count = 0;
 
-        $button->onClicked(static function () use (&$count): void {
-            $count++;
+        $registered = Inspect::callbacksRegisteredBy(static function () use ($button, &$count): void {
+            $button->onClicked(static function () use (&$count): void {
+                $count++;
+            });
+
+            $button->onClicked(static function () use (&$count): void {
+                $count++;
+            });
         });
 
-        $button->onClicked(static function () use (&$count): void {
-            $count++;
-        });
-
-        // Both callbacks should be retained
-        // We can verify by checking they don't cause errors
-        $this->assertTrue(true, 'Multiple callbacks should be retainable');
+        $this->assertSame(2, $registered);
     }
 
     public function testFfiQueueMainRetainsCallback(): void
@@ -307,6 +309,7 @@ final class CallbackTest extends LibuiTestCase
             // The callback can access the widget via closure
             // This tests that the widget is still accessible
             // Note: We can't actually trigger the click, but we can verify binding
+            $button->setText($expectedText);
         });
 
         $button->setText($expectedText);
@@ -329,30 +332,5 @@ final class CallbackTest extends LibuiTestCase
 
         $this->assertSame($button, $result);
         $this->assertCount(0, $order); // Not triggered yet
-    }
-}
-
-/**
- * Stream filter that discards everything written through it. Used to swallow
- * the FFI-callback guard's expected STDERR diagnostics during the
- * exception-handling tests above.
- *
- * @internal
- */
-final class SwallowFilter extends \php_user_filter
-{
-    /**
-     * @param resource $in
-     * @param resource $out
-     * @param int $consumed
-     */
-    public function filter($in, $out, &$consumed, bool $closing): int
-    {
-        // Drain the input buckets without forwarding them to $out.
-        while ($bucket = stream_bucket_make_writeable($in)) {
-            $consumed += $bucket->datalen;
-        }
-
-        return \PSFS_PASS_ON;
     }
 }

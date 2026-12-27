@@ -6,15 +6,17 @@
 
 ## Contents
 
-- [Application & lifecycle](#application-lifecycle)
+- [Application & lifecycle](#application--lifecycle)
 - [Widgets](#widgets)
-- [Containers & layout](#containers-layout)
+- [Containers & layout](#containers--layout)
 - [Tables](#tables)
 - [Drawing](#drawing)
 - [Text](#text)
-- [Async & utilities](#async-utilities)
 - [Dialogs](#dialogs)
-- [Enums](#enums)
+- [Utilities](#utilities)
+- [Testing](#testing)
+- [Exceptions](#exceptions)
+- [Enums & flags](#enums--flags)
 
 ## Application & lifecycle
 
@@ -26,7 +28,7 @@ Application lifecycle for richer apps — multiple windows, a should-quit handle
 
 - `static new(): App`
 - `onShouldQuit(callable $cb): static` — Install a should-quit handler. Return true to allow the app to quit, false to keep it running (e.g. to prompt for unsaved changes).
-- `run(): void` — Initialise libui, show the windows, run the loop until quit, then uninit.
+- `run(): void` — Initialize libui, show the windows, run the loop until quit, then uninit.
 - `window(Window $window): static` — Register a window to show when the app runs. The first one drives app lifetime.
 
 ### `Control`
@@ -35,20 +37,30 @@ Application lifecycle for richer apps — multiple windows, a should-quit handle
 
 Base class for every libui widget.
 
-_No public methods._
+- `asControl(): CData` — Returns this widget upcast to the generic uiControl pointer.
+- `destroy(): void` — Destroys the widget and frees its resources.
+- `disable(): static` — Disables the widget (prevents user interaction).
+- `enable(): static` — Enables the widget (allows user interaction).
+- `enabled(): bool` — Checks if the widget is currently enabled.
+- `handle(): CData` — Returns the raw native handle for this widget.
+- `hide(): static` — Hides the widget.
+- `isDestroyed(): bool` — Whether this control has been destroyed explicitly or by its close callback.
+- `show(): static` — Makes the widget visible.
+- `toplevel(): bool` — Checks if the widget is a toplevel widget (e.g., a Window).
+- `visible(): bool` — Checks if the widget is currently visible.
 
 ### `Ffi`
 
 `Libui\Ffi`
 
-The single FFI handle bound to libui-ng, plus library lifecycle and the low-level marshalling helpers the generated classes and the drawing adapter rely on.
+The single FFI handle bound to libui-ng, plus library lifecycle and the low-level marshaling helpers the generated classes and the drawing adapter rely on.
 
-- `static assertInitialized(): void` — Reject GUI operations before init() or after uninit() instead of entering native code. @internal
-- `static borrowedString(?CData $ptr): string` — Copies a borrowed C string into PHP without freeing it.
+- `static borrowedString(CData|string|null $ptr): string` — Copies a borrowed C string into PHP without freeing it.
 - `static control(CData $handle): CData` — Upcasts any libui widget handle to the generic uiControl pointer type.
 - `static get(): FFI` — Returns the singleton FFI instance bound to libui-ng.
 - `static init(): void` — Initializes the libui library.
 - `static isInitialized(): bool` — Checks whether libui has been initialized in the current process.
+- `static isMainRunning(): bool` — Checks whether the native main event loop is currently running.
 - `static main(): void` — Runs the libui event loop.
 - `static new(string $type, bool $owned = true): CData` — Allocates a C value or struct of the given type.
 - `static onShouldQuit(callable $fn): void` — Install the should-quit handler, invoked when the platform asks the app to quit. Return true from $fn to allow the quit, false to veto it.
@@ -58,6 +70,18 @@ The single FFI handle bound to libui-ng, plus library lifecycle and the low-leve
 - `static root(): string` — Returns the absolute path to the package root directory.
 - `static timer(int $milliseconds, callable $fn): void` — Run a callback repeatedly every $milliseconds on the main thread.
 - `static uninit(): void` — Shuts down the libui library.
+
+### `Lifecycle`
+
+`Libui\Lifecycle`
+
+Process-wide registry of native resources that must be released before uiUninit() — libui's leak checker aborts in uiUninit() if a uiTableModel or uiImage is left unfreed, so `Ffi::uninit()` drains this registry first.
+
+- `static freeAll(): void` — Free every still-live registered resource exactly once.
+- `static registerImage(Image $image): void`
+- `static registerModel(TableModel $model): void`
+- `static unregisterImage(Image $image): void`
+- `static unregisterModel(TableModel $model): void`
 
 ### `Loop`
 
@@ -82,20 +106,19 @@ Top-level window. Adds lifecycle sugar on top of the generated API: sensible con
 _Plus the common widget verbs from [`Control`](#control)._
 
 - `static menusLocked(): bool` — Whether any Window has been created (after which new Menus are illegal).
-- `static resetMenuLock(): void` — Reset the menu-ordering lock so a fresh libui session (after Ffi::uninit()) may build menus again. Called automatically by Ffi::uninit(); also useful directly in tests that need to construct a Menu after a Window already exists.
 - `__construct(string $title, int $width = 640, int $height = 480, bool $hasMenubar = false)`
 - `borderless(): bool` — Returns whether or not the window is borderless.
-- `centered(?int $screenWidth = null, ?int $screenHeight = null): static` — Centre the window on the primary display.
+- `centered(?int $screenWidth = null, ?int $screenHeight = null): static` — Center the window on the primary display.
 - `contentSize(CData $width, CData $height): static` — Gets the window content size.
+- `cornerStyle(): WindowCornerStyle` — Returns the window's corner style. Alias of `getCornerStyle()`.
 - `dialogs(): Dialogs` — A Dialogs facade bound to this window as the parent.
 - `focused(): bool` — Returns whether or not the window is focused.
 - `fullscreen(): bool` — Returns whether or not the window is full screen.
-- `getContentSize(): array` — The window's current content size, falling back to the constructed size when libui reports a non-positive value (it may on Unix before layout).
+- `getContentSize(): array` — The window's current content size, falling back to the constructed or last set size when libui reports a non-positive value (it may on Unix before layout).
 - `getCornerStyle(): WindowCornerStyle` — Returns the window's corner style.
 - `getPosition(): array` — The window's current position, measured from the top-left of the screen.
-- `keepAbove(): int` — Returns whether or not the window is kept in front of other windows.
+- `keepAbove(): bool` — Returns whether or not the window is kept in front of other windows.
 - `margined(): bool` — Returns whether or not the window has a margin.
-- `notifyClosing(): void` — Invoke the configured cleanup when Window or App accepts a close. @internal
 - `onClose(callable $cb): static` — Run cleanup when the window is closed, before the app quits. Unlike the raw onClosing(), you don't manage the loop or return a value.
 - `onClosing(callable $cb): static` — Track destruction when libui accepts the closing callback. This keeps destroy() safe in afterClose cleanup even when the OS closed the window.
 - `onContentSizeChanged(callable $cb): static` — Registers a callback for when the window content size is changed.
@@ -103,48 +126,23 @@ _Plus the common widget verbs from [`Control`](#control)._
 - `onPositionChanged(callable $cb): static` — Registers a callback for when the window moved.
 - `position(CData $x, CData $y): static` — Gets the window position. Coordinates are measured from the top left corner of the screen.
 - `resizeable(): bool` — Returns whether or not the window is user resizeable.
-- `run(?callable $afterClose = null): void` — Show the window and run the event loop until it closes — the all-in-one entry point for a single-window app. Initialises libui if needed, wires the close button to quit (after any onClose() cleanup), and uninits on exit.
+- `run(?callable $afterClose = null): void` — Show the window and run the event loop until it closes — the all-in-one entry point for a single-window app. Requires `Ffi::init()` to have already been called (as needed to construct the Window), wires the close button to quit (after any onClose() cleanup), and uninits on exit.
 - `setBorderless(bool $borderless): static` — Sets whether or not the window is borderless.
 - `setChild(?Control $child): static` — Sets the window's child.
-- `setContentSize(int $width, int $height): static` — Sets the window content size.
+- `setContentSize(int $width, int $height): static` — Sets the window content size and updates the fallback dimensions used by `getContentSize()`.
 - `setCornerStyle(WindowCornerStyle $style): static` — Sets the window's corner style. Most relevant for borderless windows. On Windows this maps to the DWM corner preferen...
 - `setFullscreen(bool $fullscreen): static` — Sets whether or not the window is full screen.
-- `setKeepAbove(int $keepAbove): static` — Sets whether or not the window is kept in front of other windows.
+- `setKeepAbove(bool $keepAbove): static` — Sets whether or not the window is kept in front of other windows.
 - `setMargined(bool $margined): static` — Sets whether or not the window has a margin. The margin size is determined by the OS defaults.
 - `setPosition(int $x, int $y): static` — Moves the window to the specified position. Coordinates are measured from the top left corner of the screen.
 - `setResizeable(bool $resizeable): static` — Sets whether or not the window is user resizeable.
 - `setShadow(bool $shadow): static` — Sets whether the window casts a drop shadow. Useful to restore the shadow a borderless window otherwise loses.
 - `setTitle(string $title): static` — Sets the window title.
-- `setTitlebar(Control $titlebar): static` — Designates a child control as the window's draggable titlebar. Intended for borderless (custom-chrome) windows: press...
+- `setTitlebar(?Control $titlebar): static` — Designates a child control as the window's draggable titlebar. Intended for borderless (custom-chrome) windows: press...
 - `shadow(): bool` — Returns whether the window casts a drop shadow.
 - `title(): string` — Returns the window title.
 
 ## Widgets
-
-### `ArrayTableModelDelegate`
-
-`Libui\ArrayTableModelDelegate` — extends `TableModelDelegate`
-
-A ready-made `TableModelDelegate` over an in-memory, row-major array.
-
-- `__construct(array $rows, array $headers, array $types = [])`
-- `cellValue(int $row, int $column): Color|Image|string|int|bool|null`
-- `columnType(int $column): TableValueType`
-- `headers(): array`
-- `numColumns(): int`
-- `numRows(): int`
-
-### `Build`
-
-`Libui\Build`
-
-Declarative, fluent constructors for the common container widgets. Layers over the existing public APIs of `Box`, `Form` and `Window` to cut the positional append() boilerplate of an imperative layout.
-
-- `static form(array $fields): Form` — Labelled form built from a `title => control` map, in iteration order.
-- `static hbox(Control|array ...$children): Box` — Padded horizontal box with each child appended in order. A child is either a bare `Control` (non-stretchy) or a `Build::stretchy()` marker. For an unpadded box use `Box::horizontal(false)` directly.
-- `static stretchy(Control $control): array` — Marks a control as stretchy for `Build::vbox()` / `Build::hbox()`. The returned shape is an internal marker consumed by those methods — treat it as opaque.
-- `static vbox(Control|array ...$children): Box` — Padded vertical box with each child appended in order. A child is either a bare `Control` (non-stretchy) or a `Build::stretchy()` marker. Padding is on (the sensible layout default); for an unpadded box use `new Box(false)` directly.
-- `static window(string $title, int $width, int $height, Control $child, bool $margined = true): Window` — New top-level window with its single child set. Margins are on by default.
 
 ### `Button`
 
@@ -176,24 +174,6 @@ _Plus the common widget verbs from [`Control`](#control)._
 - `text(): string` — Returns the checkbox label text.
 - `value(): bool`
 
-### `Color`
-
-`Libui\Color`
-
-An immutable RGBA colour, stored as normalized 0..1 channels (libui-native).
-
-- `static black(): Color`
-- `static from(Color|array $color): Color` — Coerce a Color or an `[r, g, b]` / `[r, g, b, a]` float array into a Color.
-- `static hex(string $hex): Color` — Colour from a `#RGB`, `#RRGGBB`, or `#RRGGBBAA` string (leading `#` optional).
-- `static rgb(int $hex, float $a = 1): Color` — Colour from a `0xRRGGBB` integer, with optional 0..1 alpha.
-- `static rgb255(int $r, int $g, int $b, float $a = 1): Color` — Colour from 8-bit (0-255) channels, with optional 0..1 alpha.
-- `static rgba(float $r, float $g, float $b, float $a = 1): Color` — Colour from 0..1 float channels. Out-of-range values are clamped.
-- `static transparent(): Color`
-- `static white(): Color`
-- `toArray(): array` — The channels as a `[r, g, b, a]` float array, for the float-array APIs.
-- `toHex(): int` — The colour as a `0xRRGGBB` integer (alpha dropped).
-- `withAlpha(float $a): Color` — A copy with a different alpha (0..1, clamped).
-
 ### `ColorButton`
 
 `Libui\ColorButton`
@@ -204,11 +184,11 @@ _Plus the common widget verbs from [`Control`](#control)._
 
 - `__construct()` — Creates a new color button.
 - `color(CData $r, CData $g, CData $bl, CData $a): static` — Returns the color button color.
-- `getColor(): Color` — The currently selected colour as a `Color`, wrapping the generated output-pointer getter.
+- `getColor(): Color` — The currently selected color as a `Color`, wrapping the generated output-pointer getter.
 - `onChanged(callable $cb): static` — Registers a callback for when the color is changed.
-- `setColor(Color|float $r, float $g = 0, float $b = 0, float $a = 1): static` — Set the button colour from a `Color`, or from raw 0..1 float channels (the generated signature still works).
-- `setValue(mixed $value): static` — Set the colour from a `Color` or an `[r,g,b(,a)]` array.
-- `value(): Color` — The selected colour, for generic binding.
+- `setColor(Color|float $r, float $g = 0, float $b = 0, float $a = 1): static` — Set the button color from a `Color`, or from raw 0..1 float channels (the generated signature still works).
+- `setValue(mixed $value): static` — Set the color from a `Color` or an `[r,g,b(,a)]` array.
+- `value(): Color` — The selected color, for generic binding.
 
 ### `Combobox`
 
@@ -244,22 +224,9 @@ _Plus the common widget verbs from [`Control`](#control)._
 - `getValue(): DateTimeImmutable` — The picked moment as a DateTimeImmutable (local wall-clock fields).
 - `onChanged(callable $cb): static` — Registers a callback for when the date time picker value is changed by the user.
 - `setTime(CData $time): static` — Sets date and time of the data time picker.
-- `setValue(DateTimeInterface $when): static` — Set the picker to $when (its broken-down local-time fields).
+- `setValue(mixed $value): static` — Set the picker to $value (its broken-down local-time fields). Accepts a `\DateTimeInterface` or a date/time string parsed by `\DateTimeImmutable`.
 - `time(CData $time): static` — Returns date and time stored in the data time picker.
-
-### `Dialogs`
-
-`Libui\Dialogs`
-
-Dialog helpers bound to a parent Window, so call sites don't repeat $parent.
-
-- `static for(Window $parent): Dialogs`
-- `__construct(Window $parent)`
-- `error(string $title, string $description): void`
-- `msgBox(string $title, string $description): void`
-- `openFile(): ?string`
-- `openFolder(): ?string`
-- `saveFile(): ?string`
+- `value(): DateTimeImmutable` — The picked moment as a DateTimeImmutable, for `HasValue` binding.
 
 ### `EditableCombobox`
 
@@ -300,14 +267,6 @@ _Plus the common widget verbs from [`Control`](#control)._
 - `text(): string` — Returns the entry's text.
 - `value(): string`
 
-### `MenuOrderException`
-
-`Libui\Exception\MenuOrderException` — extends `LogicException`
-
-Thrown when a Menu is created after a Window already exists.
-
-_No public methods._
-
 ### `FontButton`
 
 `Libui\FontButton`
@@ -323,7 +282,7 @@ _Plus the common widget verbs from [`Control`](#control)._
 
 ### `HasValue`
 
-`Libui\HasValue`
+`Libui\HasValue` — interface
 
 An input widget with a single readable/writable value, for generic binding (e.g. `Form::values()` / `Form::setValues()`).
 
@@ -342,42 +301,25 @@ _Plus the common widget verbs from [`Control`](#control)._
 - `setText(string $text): static` — Sets the label text.
 - `text(): string` — Returns the label text.
 
-### `Lifecycle`
-
-`Libui\Lifecycle`
-
-Process-wide registry of native resources that must be released before uiUninit() — libui's leak checker aborts in uiUninit() if a uiTableModel or uiImage is left unfreed, so `Ffi::uninit()` drains this registry first.
-
-- `static freeAll(): void` — Free every still-live registered resource exactly once.
-- `static registerDrawingResource(TextLayout|AttributedString|OpenTypeFeatures|Attribute|Path $resource): void` — Drawing resources retain RAII cleanup and are also swept on shutdown. @internal
-- `static registerImage(Image $image): void`
-- `static registerModel(TableModel $model): void`
-- `static unregisterImage(Image $image): void`
-- `static unregisterModel(TableModel $model): void`
-
 ### `Menu`
 
 `Libui\Menu`
 
 Menu widget. Hand-editable — add convenience methods here. Inherits the generated API from Generated\\Menu.
 
-_Plus the common widget verbs from [`Control`](#control)._
-
 - `__construct(string $name)`
-- `appendAboutItem(): MenuItem` — The platform About item, as a hand-wrapped `MenuItem`.
+- `appendAboutItem(?callable $onClick = null): MenuItem` — The platform About item, as a hand-wrapped `MenuItem`, optionally wiring an onClick handler.
 - `appendCheckItem(string $name, ?callable $onClick = null): MenuItem` — Append a check item, optionally wiring a clean fn(MenuItem $item) handler.
 - `appendItem(string $name, ?callable $onClick = null): MenuItem` — Append a clickable item, optionally wiring a clean fn(MenuItem $item) handler.
-- `appendPreferencesItem(): MenuItem` — The platform Preferences item, as a hand-wrapped `MenuItem`.
-- `appendQuitItem(): MenuItem` — The platform Quit item, as a hand-wrapped `MenuItem` so `onClick()` is available like every other append helper.
-- `appendSeparator(): static` — Appends a new separator.
+- `appendPreferencesItem(?callable $onClick = null): MenuItem` — The platform Preferences item, as a hand-wrapped `MenuItem`, optionally wiring an onClick handler.
+- `appendQuitItem(): MenuItem` — The platform Quit item, as a hand-wrapped `MenuItem`.
+- `appendSeparator(): static` — Append a separator item.
 
 ### `MenuItem`
 
 `Libui\MenuItem`
 
 MenuItem widget. Hand-editable — add convenience methods here. Inherits the generated API from Generated\\MenuItem.
-
-_Plus the common widget verbs from [`Control`](#control)._
 
 - `static fromGenerated(MenuItem $g): MenuItem` — Re-wrap a generated MenuItem handle as a hand-written Libui\MenuItem.
 - `checked(): bool` — Returns whether or not the menu item's checkbox is checked. To be used only with items created via uiMenuAppendCheckI...
@@ -475,32 +417,6 @@ _Plus the common widget verbs from [`Control`](#control)._
 - `setValue(mixed $value): static`
 - `value(): int` — Returns the spinbox value.
 
-### `CallbackSpy`
-
-`Libui\Testing\CallbackSpy`
-
-A callable test double that records every invocation.
-
-- `__construct($inner = null)`
-- `__invoke(mixed ...$args): mixed` — Records the invocation and forwards to the optional delegate.
-- `argsOf(int $index): array` — The argument list captured for a single invocation.
-- `called(): bool` — Whether this spy has been invoked at least once.
-- `calls(): array` — All recorded argument lists, in call order.
-- `count(): int` — Number of times this spy has been invoked.
-- `lastArgs(): array` — The arguments of the most recent invocation.
-- `reset(): void` — Forgets all recorded invocations.
-
-### `Inspect`
-
-`Libui\Testing\Inspect`
-
-Read-only introspection over what libui actually exposes headlessly.
-
-- `static callbacksRegisteredBy(callable $register): int` — Count the event trampolines retained while running $register.
-- `static isEnabled(Control $control): bool` — Whether the control is enabled for user interaction.
-- `static isToplevel(Control $control): bool` — Whether the control is a toplevel widget (e.g. a Window).
-- `static isVisible(Control $control): bool` — Whether the control's own visibility flag is set.
-
 ## Containers & layout
 
 ### `Box`
@@ -520,17 +436,31 @@ _Plus the common widget verbs from [`Control`](#control)._
 - `padded(): bool` — Returns whether or not controls within the box are padded. Padding is defined as space between individual controls.
 - `setPadded(bool $padded): static` — Sets whether or not controls within the box are padded. Padding is defined as space between individual controls. The...
 
+### `Build`
+
+`Libui\Build`
+
+Declarative, fluent constructors for the common container widgets. Layers over the existing public APIs of `Box`, `Form`, `Group`, `Tab`, and `Window` to cut the positional append() boilerplate of an imperative layout.
+
+- `static form(array $fields): Form` — Labeled form built from a `title => control` map, in iteration order. Values may be a bare `Control` (non-stretchy) or a `Build::stretchy()` marker.
+- `static group(string $title, Control $child, bool $margined = true): Group` — Titled group with its single child set. Margins are on by default.
+- `static hbox(Control|array ...$children): Box` — Padded horizontal box with each child appended in order. A child is either a bare `Control` (non-stretchy) or a `Build::stretchy()` marker. For an unpadded box use `Box::horizontal(false)` directly.
+- `static stretchy(Control $control): array` — Marks a control as stretchy for `Build::vbox()`, `Build::hbox()`, or `Build::form()`. The returned shape is an internal marker consumed by those methods — treat it as opaque.
+- `static tabs(array $pages, bool $margined = true): Tab` — Tab container built from a `title => control` map, in iteration order. Margins are on by default for every page.
+- `static vbox(Control|array ...$children): Box` — Padded vertical box with each child appended in order. A child is either a bare `Control` (non-stretchy) or a `Build::stretchy()` marker. Padding is on (the sensible layout default); for an unpadded box use `new Box(false)` directly.
+- `static window(string $title, int $width, int $height, Control $child, bool $margined = true, bool $hasMenubar = false): Window` — New top-level window with its single child set. Margins are on by default.
+
 ### `Form`
 
 `Libui\Form`
 
-Form widget — labelled rows of controls. Hand-editable. Inherits the generated API from Generated\\Form.
+Form widget — labeled rows of controls. Hand-editable. Inherits the generated API from Generated\\Form.
 
 _Plus the common widget verbs from [`Control`](#control)._
 
-- `__construct()` — Creates a new form.
-- `append(string $label, Control $c, int|bool $stretchy = false): static` — Append a labelled field; $stretchy (bool, or the raw 0/1 int) defaults to off.
-- `appendStretchy(string $label, Control $c): static` — Append a labelled field that grows to fill vertical space.
+- `__construct(bool $padded = false)`
+- `append(string $label, Control $c, int|bool $stretchy = false): static` — Append a labeled field; $stretchy (bool, or the raw 0/1 int) defaults to off.
+- `appendStretchy(string $label, Control $c): static` — Append a labeled field that grows to fill vertical space.
 - `delete(int $index): static` — Remove the field at $index, keeping the tracked list in sync.
 - `numChildren(): int` — Returns the number of controls contained within the form.
 - `padded(): bool` — Returns whether or not controls within the form are padded. Padding is defined as space between individual controls.
@@ -546,7 +476,7 @@ Grid widget. Hand-editable — add convenience methods here. Inherits the genera
 
 _Plus the common widget verbs from [`Control`](#control)._
 
-- `__construct()` — Creates a new grid.
+- `__construct(bool $padded = false)`
 - `append(Control $c, int $left, int $top, int $xspan, int $yspan, int $hexpand, Align $halign, int $vexpand, Align $valign): static` — Appends a control to the grid.
 - `appendAt(Control $control, int $left, int $top, int $xspan = 1, int $yspan = 1, bool $hexpand = false, Align $halign = Align::Fill, bool $vexpand = false, Align $valign = Align::Fill): static` — Friendlier placement over the generated 9-positional-arg append(): spans default to a single cell, the expand flags are real bools, and alignment defaults to Fill. $left is the column, $top the row.
 - `insertAt(Control $c, Control $existing, At $at, int $xspan, int $yspan, int $hexpand, Align $halign, int $vexpand, Align $valign): static` — Inserts a control positioned in relation to another control within the grid.
@@ -562,7 +492,7 @@ Group widget. Hand-editable — add convenience methods here. Inherits the gener
 
 _Plus the common widget verbs from [`Control`](#control)._
 
-- `__construct(string $title)` — Creates a new group.
+- `__construct(string $title, bool $margined = false)`
 - `margined(): bool` — Returns whether or not the group has a margin.
 - `setChild(?Control $c): static` — Sets the group's child.
 - `setMargined(bool $margined): static` — Sets whether or not the group has a margin. The margin size is determined by the OS defaults.
@@ -585,12 +515,25 @@ _Plus the common widget verbs from [`Control`](#control)._
 - `margined(int $index): bool` — Returns whether or not the page/tab at $index has a margin.
 - `numPages(): int` — Returns the number of pages contained.
 - `onSelected(callable $cb): static` — Registers a callback for when a tab is selected.
-- `pages(array $named): static` — Appends an ordered map of pages, keyed by their label.
+- `pages(array $named, bool $margined = false): static` — Appends an ordered map of pages, keyed by their label.
 - `selected(): int` — Returns the index of the tab selected.
 - `setMargined(int $index, bool $margined): static` — Sets whether or not the page/tab at $index has a margin. The margin size is determined by the OS defaults.
 - `setSelected(int $index): static` — Sets the tab selected.
 
 ## Tables
+
+### `ArrayTableModelDelegate`
+
+`Libui\ArrayTableModelDelegate` — extends `TableModelDelegate`
+
+A ready-made `TableModelDelegate` over an in-memory, row-major array.
+
+- `__construct(array $rows, array $headers, array $types = [])`
+- `cellValue(int $row, int $column): Color|Image|string|int|bool|null`
+- `columnType(int $column): TableValueType`
+- `headers(): array`
+- `numColumns(): int`
+- `numRows(): int`
 
 ### `Table`
 
@@ -607,11 +550,12 @@ _Plus the common widget verbs from [`Control`](#control)._
 - `__construct(TableModel $model, ?int $rowBackgroundModelColumn = null)`
 - `appendButtonColumn(string $name, int $modelColumn, ?int $clickableModelColumn = null): static` — Append a button column titled $name that reads from model column $modelColumn.
 - `appendCheckboxColumn(string $name, int $modelColumn, ?int $editableModelColumn = null): static` — Append a checkbox column titled $name that reads from model column $modelColumn. The model should return bool values for this column.
-- `appendCheckboxTextColumn(string $name, int $checkboxModelColumn, int $textModelColumn, ?int $checkboxEditableModelColumn = null, ?int $textEditableModelColumn = null): static` — Append a checkbox+text column titled $name. The checkbox is read from $checkboxModelColumn (model returns bool) and the text from $textModelColumn (model returns string). Pass the editable-column args to allow toggling/editing.
+- `appendCheckboxTextColumn(string $name, int $checkboxModelColumn, int $textModelColumn, ?int $checkboxEditableModelColumn = null, ?int $textEditableModelColumn = null, ?int $colorModelColumn = null): static` — Append a checkbox+text column titled $name. The checkbox is read from $checkboxModelColumn (model returns bool) and the text from $textModelColumn (model returns string). Pass the editable-column args to allow toggling/editing.
 - `appendImageColumn(string $name, int $imageModelColumn): static` — Append a read-only image column titled $name that reads from model column $imageModelColumn. The model should return Image instances or null for this column.
-- `appendImageTextColumn(string $name, int $imageModelColumn, int $textModelColumn, ?int $textEditableModelColumn = null): static` — Append an image+text column titled $name. The image is read from $imageModelColumn (model returns Image) and the text from $textModelColumn (model returns string). Pass $textEditableModelColumn to make the text editable.
+- `appendImageTextColumn(string $name, int $imageModelColumn, int $textModelColumn, ?int $textEditableModelColumn = null, ?int $colorModelColumn = null): static` — Append an image+text column titled $name. The image is read from $imageModelColumn (model returns Image) and the text from $textModelColumn (model returns string). Pass $textEditableModelColumn to make the text editable.
 - `appendProgressBarColumn(string $name, int $modelColumn): static` — Append a progress bar column titled $name that reads from model column $modelColumn. The model should return int values (0-100) for this column.
 - `appendTextColumn(string $name, int $modelColumn, ?int $editableModelColumn = null, ?int $colorModelColumn = null): static` — Append a read-only text column titled $name that reads from model column $modelColumn (String or Int values are both rendered as text).
+- `columnWidth(int $column): int` — Get a column's width in pixels.
 - `headerVisible(): bool` — Whether the column header row is shown.
 - `model(): TableModel` — The TableModel backing this table.
 - `onHeaderClicked(callable $cb): static` — Register a callback for when a column header is clicked.
@@ -638,7 +582,6 @@ Bridges a `TableModelDelegate` to libui's uiTableModel.
 - `__construct(TableModelDelegate $delegate)`
 - `free(): void` — Release the underlying uiTableModel.
 - `handle(): CData` — The raw uiTableModel* — pass this into a `Table`.
-- `registerTable(Table $table): void` — Keep native model teardown behind the last table using it. @internal
 - `rowChanged(int $index): void` — Notify libui that the row at $index changed so it can repaint it.
 - `rowDeleted(int $index): void` — Notify libui that the row at $index was removed.
 - `rowInserted(int $index): void` — Notify libui that a new row appeared at $index so it can refresh.
@@ -650,7 +593,7 @@ Bridges a `TableModelDelegate` to libui's uiTableModel.
 Drives a `TableModel` — implement this to feed a `Table` its data.
 
 - `cellEditable(int $row, int $column): ?bool` — Whether a cell is editable. Defaults to null (not editable). Return true for editable cells, false for read-only.
-- `cellValue(int $row, int $column): Color|Image|string|int|bool|null` — The value to display at a cell. Return a string for String columns, an int for Int/checkbox/progress columns, a `Color` for Color columns, or an `Image` for Image columns (marshalled into the matching uiTableValue). bool is accepted for checkbox columns and cast to 0/1 via the Int branch.
+- `cellValue(int $row, int $column): Color|Image|string|int|bool|null` — The value to display at a cell. Return a string for String columns, an int for Int/checkbox/progress columns, a `Color` for Color columns, or an `Image` for Image columns (marshaled into the matching uiTableValue). bool is accepted for checkbox columns and cast to 0/1 via the Int branch.
 - `cellValueChanged(int $row, int $column): void` — Called after a cell value has been changed. No-op by default.
 - `columnType(int $column): TableValueType` — The value type of a column, deciding how libui renders/marshals it. Defaults to String — override only for Int (or Color) columns.
 - `numColumns(): int` — Total number of columns the model exposes.
@@ -671,9 +614,9 @@ _Plus the common widget verbs from [`Control`](#control)._
 - `__construct(AreaDelegate $delegate, ?int $scrollWidth = null, ?int $scrollHeight = null)`
 - `beginUserWindowMove(): void` — Begin a user-driven move of the window containing this Area.
 - `beginUserWindowResize(WindowResizeEdge $edge): void` — Begin a user-driven resize of the window containing this Area from the given edge.
-- `queueRedrawAll(): void`
-- `scrollTo(float $x, float $y, float $width, float $height): void` — Scroll the Area so the given rectangle is visible.
-- `setSize(int $width, int $height): void`
+- `queueRedrawAll(): static`
+- `scrollTo(float $x, float $y, float $width, float $height): static` — Scroll the Area so the given rectangle is visible.
+- `setSize(int $width, int $height): static`
 
 ### `AreaDelegate`
 
@@ -682,7 +625,6 @@ _Plus the common widget verbs from [`Control`](#control)._
 Override the methods you need to drive a custom-drawn Area. All default to no-ops so a draw-only delegate just overrides draw().
 
 - `area(): ?Area` — The Area this delegate drives, or null if not yet bound.
-- `bindArea(Area $area): void` — Bind this delegate to its Area. Called by `Area::__construct()`; not intended for direct use.
 - `dragBroken(): void`
 - `draw(DrawContext $ctx, AreaDrawParams $params): void`
 - `key(AreaKeyEvent $event): bool` — Return true if the key event was handled.
@@ -690,6 +632,24 @@ Override the methods you need to drive a custom-drawn Area. All default to no-op
 - `mouseCrossed(bool $left): void`
 - `redraw(): void` — Queue a full repaint of the bound Area. No-op if the delegate has not been bound to an Area yet. Subclasses call $this->redraw() from event handlers instead of storing an Area and calling queueRedrawAll().
 - `scroll(AreaScrollEvent $event): void` — Mouse-wheel / trackpad scroll over the Area.
+
+### `Color`
+
+`Libui\Color`
+
+An immutable RGBA color, stored as normalized 0..1 channels (libui-native).
+
+- `static black(): Color`
+- `static from(Color|array $color): Color` — Coerce a Color or an `[r, g, b]` / `[r, g, b, a]` float array into a Color.
+- `static hex(string $hex): Color` — Color from a `#RGB`, `#RRGGBB`, or `#RRGGBBAA` string (leading `#` optional).
+- `static rgb(int $hex, float $a = 1): Color` — Color from a `0xRRGGBB` integer, with optional 0..1 alpha.
+- `static rgb255(int $r, int $g, int $b, float $a = 1): Color` — Color from 8-bit (0-255) channels, with optional 0..1 alpha.
+- `static rgba(float $r, float $g, float $b, float $a = 1): Color` — Color from 0..1 float channels. Out-of-range values are clamped.
+- `static transparent(): Color`
+- `static white(): Color`
+- `toArray(): array` — The channels as a `[r, g, b, a]` float array, for the float-array APIs.
+- `toHex(): int` — The color as a `0xRRGGBB` integer (alpha dropped).
+- `withAlpha(float $a): Color` — A copy with a different alpha (0..1, clamped).
 
 ### `Brush`
 
@@ -699,7 +659,7 @@ A paint source for filling/stroking. Build one with a factory, then hand it to D
 
 - `static color(Color $color): Brush` — Build a solid brush from a `Color`.
 - `static linearGradient(float $x0, float $y0, float $x1, float $y1, array $stops): Brush`
-- `static radialGradient(float $cx, float $cy, float $radius, array $stops): Brush` — Radial gradient centred at ($cx, $cy) out to $radius. Stops are `Stop` objects or [pos,r,g,b,a] tuples (or a mix).
+- `static radialGradient(float $cx, float $cy, float $radius, array $stops): Brush` — Radial gradient centered at ($cx, $cy) out to $radius. Stops are `Stop` objects or [pos,r,g,b,a] tuples (or a mix).
 - `static rgb(int $hex, float $a = 1): Brush` — Build a solid brush from a 0xRRGGBB integer.
 - `static solid(float $r, float $g, float $b, float $a = 1): Brush`
 - `toCData(): CData`
@@ -712,18 +672,21 @@ The drawing surface handed to an area's draw handler. Wraps a uiDrawContext*; on
 
 - `__construct(CData $ctx)`
 - `clip(Path $path): void` — Intersect the current clip region with the given path.
-- `drawString(string $text, FontDescriptor $font, Color|array $color, float $x, float $y, ?float $width = null, DrawTextAlign $align = DrawTextAlign::Left): void` — Convenience for the common case: draw a single string in one colour and font at ($x, $y) — no manual AttributedString / TextLayout dance.
-- `fill(Path $path, Brush $brush): void`
+- `drawLine(float $x0, float $y0, float $x1, float $y1, Brush|Color $paint, ?StrokeParams $stroke = null): void`
+- `drawString(string $text, FontDescriptor $font, Color|array $color, float $x, float $y, ?float $width = null, DrawTextAlign $align = DrawTextAlign::Left): void` — Convenience for the common case: draw a single string in one color and font at ($x, $y) — no manual AttributedString / TextLayout dance.
+- `drawText(TextLayout $layout, float $x, float $y): void` — Draw a laid-out text block with its top-left corner at ($x, $y). Alias of `text()`.
+- `fill(Path $path, Brush|Color $paint): void`
 - `fillCircle(float $cx, float $cy, float $radius, Brush|Color $paint): void`
-- `fillPath(Brush $brush, callable $build, DrawFillMode $fillMode = DrawFillMode::Winding): void` — Build a path with $build, fill it, and free it — no manual end()/free().
+- `fillPath(Brush|Color $paint, callable $build, DrawFillMode $fillMode = DrawFillMode::Winding): void` — Build a path with $build, fill it, and free it — no manual end()/free().
 - `fillRect(float $x, float $y, float $width, float $height, Brush|Color $paint): void`
-- `invalidate(): void` — Native draw contexts expire as soon as the Area draw callback returns. @internal
+- `fillRoundedRect(float $x, float $y, float $width, float $height, float $radius, Brush|Color $paint): void`
 - `restore(): void` — Pop the most recently saved clip/transform state.
 - `save(): void` — Push the current clip/transform state onto libui's stack.
-- `stroke(Path $path, Brush $brush, StrokeParams $stroke): void`
+- `stroke(Path $path, Brush|Color $paint, StrokeParams $stroke): void`
 - `strokeCircle(float $cx, float $cy, float $radius, Brush|Color $paint, ?StrokeParams $stroke = null): void`
-- `strokePath(Brush $brush, StrokeParams $stroke, callable $build, DrawFillMode $fillMode = DrawFillMode::Winding): void` — Build a path with $build, stroke it, and free it.
+- `strokePath(Brush|Color $paint, StrokeParams $stroke, callable $build, DrawFillMode $fillMode = DrawFillMode::Winding): void` — Build a path with $build, stroke it, and free it.
 - `strokeRect(float $x, float $y, float $width, float $height, Brush|Color $paint, ?StrokeParams $stroke = null): void`
+- `strokeRoundedRect(float $x, float $y, float $width, float $height, float $radius, Brush|Color $paint, ?StrokeParams $stroke = null): void`
 - `text(TextLayout $layout, float $x, float $y): void` — Draw a laid-out text block with its top-left corner at ($x, $y).
 - `transform(Matrix $matrix): void` — Compose the given affine transform onto the current matrix.
 
@@ -736,6 +699,7 @@ An affine transform, wrapping the uiDrawMatrix struct (M11..M32).
 - `__construct()`
 - `addr(): CData`
 - `invert(): Matrix` — Invert this matrix in place. Returns $this for chaining, or throws if not invertible.
+- `invertible(): bool` — Whether this matrix can be inverted (non-singular).
 - `multiply(Matrix $src): Matrix` — Multiply this matrix by $src (this becomes this * src).
 - `reset(): Matrix` — Reset this matrix to identity.
 - `rotate(float $amount): Matrix` — Rotate by $amount radians around the origin (0,0).
@@ -746,6 +710,8 @@ An affine transform, wrapping the uiDrawMatrix struct (M11..M32).
 - `skew(float $xamount, float $yamount): Matrix` — Skew by $xamount and $yamount around the origin (0,0).
 - `skewAround(float $x, float $y, float $xamount, float $yamount): Matrix` — Skew by $xamount and $yamount around point ($x, $y).
 - `toCData(): CData`
+- `transformPoint(float $x, float $y): array` — Transform a point ($x, $y) by this matrix (including translation).
+- `transformSize(float $w, float $h): array` — Transform a size ($w, $h) by this matrix (ignoring translation).
 - `translate(float $x, float $y): Matrix`
 
 ### `AreaDrawParams`
@@ -766,6 +732,8 @@ A PHP view of uiAreaKeyEvent.
 - `static fromCData(CData $e): AreaKeyEvent`
 - `__construct(int $key, int $extKey, int $modifier, int $modifiers, bool $up)`
 - `char(): string` — The pressed character, or '' for an extended (non-printable) key.
+- `extKey(): ?ExtKey` — The extended key enum case, or null if this event is not an extended key.
+- `hasModifier(int $flag): bool` — Whether the given modifier flag (see `Modifiers`) was held.
 
 ### `AreaMouseEvent`
 
@@ -775,6 +743,7 @@ A PHP view of uiAreaMouseEvent.
 
 - `static fromCData(CData $e): AreaMouseEvent`
 - `__construct(float $x, float $y, float $areaWidth, float $areaHeight, int $down, int $up, int $count, int $modifiers, int $held)`
+- `hasModifier(int $flag): bool` — Whether the given modifier flag (see `Modifiers`) was held.
 
 ### `AreaScrollEvent`
 
@@ -784,6 +753,7 @@ A PHP view of uiAreaMouseScrollEvent.
 
 - `static fromCData(CData $e): AreaScrollEvent`
 - `__construct(float $x, float $y, float $areaWidth, float $areaHeight, float $deltaX, float $deltaY, int $modifiers)`
+- `hasModifier(int $flag): bool` — Whether the given modifier flag (see `Modifiers`) was held.
 
 ### `Path`
 
@@ -793,15 +763,14 @@ A vector path, built then filled/stroked into a DrawContext.
 
 - `__construct(DrawFillMode $fillMode = DrawFillMode::Winding)`
 - `addRectangle(float $x, float $y, float $width, float $height): Path`
-- `arc(float $xCenter, float $yCenter, float $radius, float $startAngle, float $sweep, bool $negative = false): Path` — Add an arc to the current figure (angles in radians, clockwise; $negative sweeps the other way). This starts a new figure if one isn't active.
+- `arc(float $xCenter, float $yCenter, float $radius, float $startAngle, float $sweep, bool $negative = false): Path` — Start a new figure on an arc (angles in radians, clockwise; $negative sweeps the other way). Alias of `newFigureWithArc()`.
 - `arcTo(float $xCenter, float $yCenter, float $radius, float $startAngle, float $sweep, bool $negative = false): Path` — Line from the current point to the arc's start, then the arc itself.
 - `bezierThrough(float $x0, float $y0, float $c1x, float $c1y, float $c2x, float $c2y, float $endX, float $endY): Path` — A cubic Bézier that also opens the figure at ($x0,$y0). Convenience for the common "move then curve" pair.
 - `bezierTo(float $c1x, float $c1y, float $c2x, float $c2y, float $endX, float $endY): Path` — Cubic Bézier curve to (endX, endY) via the two control points.
 - `circle(float $cx, float $cy, float $radius): Path` — A full circle as a closed figure (single 0..2π arc).
 - `closeFigure(): Path`
-- `drawingHandle(): CData` — A finalized path safe to pass to native drawing operations. @internal
 - `ellipse(float $cx, float $cy, float $rx, float $ry): Path` — An axis-aligned ellipse approximated with four cubic Béziers (kappa method). Paths have no transform, so a circle-plus-scale is not available here.
-- `end(): Path` — Finalise the path; required before it can be drawn.
+- `end(): Path` — Finalize the path; required before it can be drawn.
 - `free(): void` — Free the native path. Idempotent, and runs automatically on destruction.
 - `handle(): CData`
 - `line(float $x0, float $y0, float $x1, float $y1): Path` — A standalone line segment as its own figure.
@@ -809,13 +778,14 @@ A vector path, built then filled/stroked into a DrawContext.
 - `newFigure(float $x, float $y): Path`
 - `newFigureWithArc(float $xCenter, float $yCenter, float $radius, float $startAngle, float $sweep, bool $negative = false): Path` — Start a new figure on an arc (angles in radians, clockwise; $negative sweeps the other way). Combine with closeFigure() for a filled wedge.
 - `quadTo(float $cx, float $cy, float $endX, float $endY): Path` — A quadratic Bézier from the current point to ($endX,$endY) via control ($cx,$cy), promoted to libui's cubic bezierTo *exactly* (libui has no native quadratic).
+- `rect(float $x, float $y, float $width, float $height): Path` — Add a rectangle figure. Alias of `addRectangle()`.
 - `roundedRect(float $x, float $y, float $width, float $height, float $radius): Path` — A rectangle with rounded corners. $radius is clamped to min(width,height)/2. Corners are quarter-arcs; edges are straight (arcTo continues the figure).
 
 ### `Stop`
 
 `Libui\Draw\Stop`
 
-A single gradient colour stop: a position along the gradient (0..1) and a `Color`. The typed replacement for hand-built [pos, r, g, b, a] tuples passed to `Brush::linearGradient()` / `Brush::radialGradient()`.
+A single gradient color stop: a position along the gradient (0..1) and a `Color`. The typed replacement for hand-built [pos, r, g, b, a] tuples passed to `Brush::linearGradient()` / `Brush::radialGradient()`.
 
 - `static at(float $pos, Color $color): Stop`
 - `__construct(float $pos, Color $color)`
@@ -842,26 +812,26 @@ Stroke styling for DrawContext::stroke().
 
 `Libui\Text\Attribute`
 
-A single text attribute (a family, size, weight, colour, …) built via one of the static factories and applied to a range of an AttributedString.
+A single text attribute (a family, size, weight, color, …) built via one of the static factories and applied to a range of an AttributedString.
 
-- `static background(float $r, float $g, float $b, float $a = 1): Attribute`
-- `static backgroundFromColor(Color $color): Attribute` — Background colour from a `Color`.
-- `static color(float $r, float $g, float $b, float $a = 1): Attribute`
+- `static background(Color|float $r, float $g = 0, float $b = 0, float $a = 1): Attribute` — Background color from a `Color`, or from raw 0..1 float channels.
+- `static backgroundFromColor(Color $color): Attribute` — Background color from a `Color`.
+- `static color(Color|float $r, float $g = 0, float $b = 0, float $a = 1): Attribute` — Text color from a `Color`, or from raw 0..1 float channels.
 - `static family(string $family): Attribute`
-- `static fromColor(Color $color): Attribute` — Text colour from a `Color`.
+- `static features(OpenTypeFeatures $features): Attribute`
+- `static fromColor(Color $color): Attribute` — Text color from a `Color`.
 - `static italic(TextItalic $italic): Attribute`
-- `static rgb(int $hex, float $a = 1): Attribute` — Colour from a 0xRRGGBB integer (mirrors Brush::rgb).
+- `static rgb(int $hex, float $a = 1): Attribute` — Color from a 0xRRGGBB integer (mirrors Brush::rgb).
 - `static size(float $size): Attribute`
 - `static stretch(TextStretch $stretch): Attribute`
 - `static underline(Underline $underline = Underline::Single): Attribute`
-- `static underlineColor(UnderlineColor $color): Attribute`
+- `static underlineColor(UnderlineColor $color, ?Color $customColor = null): Attribute`
 - `static weight(TextWeight $weight): Attribute`
 - `__construct(AttributeType $type, int $start, int $end, mixed ...$params)` — Create an attribute with a range. The attribute type and additional parameters vary by type: - Family: (AttributeType::Family, start, end, string $family) - Size: (AttributeType::Size, start, end, float $size) - Weight: (AttributeType::Weight, start, end, TextWeight $weight) - Italic: (AttributeType::Italic, start, end, TextItalic $italic) - Stretch: (AttributeType::Stretch, start, end, TextStretch $stretch) - Color: (AttributeType::Color, start, end, float $r, float $g, float $b, float $a) - Background: (AttributeType::Background, start, end, float $r, float $g, float $b, float $a) - Underline: (AttributeType::Underline, start, end, Underline $underline) - UnderlineColor: (AttributeType::UnderlineColor, start, end, UnderlineColor $color, [r, g, b, a]) - Features: (AttributeType::Features, start, end, OpenTypeFeatures $features)
 - `free(): void` — Release an attribute that has not been transferred to native text.
 - `getEnd(): int`
 - `getStart(): int`
 - `handle(): CData`
-- `transferHandle(): CData` — Transfer ownership to an attributed string exactly once. @internal
 
 ### `AttributedString`
 
@@ -872,14 +842,15 @@ A string with per-range styling, wrapping uiAttributedString*.
 - `__construct(string $initial = '')`
 - `append(string $text, Attribute ...$attrs): AttributedString` — Append $text and apply each $attrs over exactly that new span.
 - `appendUnattributed(string $text): AttributedString`
+- `delete(int $start, int $end): AttributedString`
 - `delete_(int $start, int $end): AttributedString`
 - `free(): void` — Free the native string. Idempotent, and runs automatically on destruction.
 - `handle(): CData`
 - `insert(string $text, int $at): AttributedString`
 - `len(): int` — Current length in bytes (matches strlen of the underlying UTF-8).
 - `length(): int` — Alias for len().
-- `registerLayout(TextLayout $layout): void` — Keep explicit string teardown behind every layout that uses it. @internal
 - `setAttribute(Attribute $attribute, ?int $start = null, ?int $end = null): AttributedString`
+- `text(): string` — The plain UTF-8 text of this attributed string.
 
 ### `FontDescriptor`
 
@@ -888,6 +859,7 @@ A string with per-range styling, wrapping uiAttributedString*.
 The default font for a TextLayout, wrapping the uiFontDescriptor struct {Family char*, Size double, Weight, Italic, Stretch}.
 
 - `static fromCData(CData $descriptor): FontDescriptor` — Build a FontDescriptor from an existing uiFontDescriptor struct (e.g. the one FontButton fills). The family name is copied into a PHP-owned buffer, so the source struct may be freed afterwards (libui's uiFreeFontButtonFont).
+- `static systemDefault(): FontDescriptor` — Load the platform's default UI control font (wrapping uiLoadControlFont).
 - `__construct(string $family = 'Arial', float $size = 14, TextWeight $weight = TextWeight::Normal, TextItalic $italic = TextItalic::Normal, TextStretch $stretch = TextStretch::Normal)`
 - `addr(): CData`
 - `family(): string`
@@ -915,6 +887,7 @@ A bag of OpenType feature tags, wrapping uiOpenTypeFeatures*.
 - `free(): void` — Free the native features. Idempotent, and runs automatically on destruction.
 - `get(string $tag): ?int` — Look up a feature's value, or null if the tag is not present. $tag must be exactly four characters.
 - `handle(): CData`
+- `remove(string $tag): static` — Remove a previously added feature. $tag must be exactly four characters.
 
 ### `RichText`
 
@@ -936,12 +909,14 @@ Small facade for building styled text and producing measured TextLayout instance
 A laid-out, ready-to-draw block of attributed text, wrapping uiDrawTextLayout*.
 
 - `__construct(AttributedString $string, ?FontDescriptor $font = null, float $width = 0, DrawTextAlign $align = DrawTextAlign::Left)`
+- `align(): DrawTextAlign`
 - `extents(): array` — Measure the laid-out text. Returns [width, height] in points — the actual extents after wrapping at the layout width. (Wraps uiDrawTextLayoutExtents, whose two `double *` out-params are otherwise awkward to call directly.)
 - `extentsCData(): CData` — Get the extents as FFI \FFI\CData (the underlying C array).
+- `font(): FontDescriptor`
 - `free(): void` — Free the native layout. Idempotent, and runs automatically on destruction.
 - `handle(): CData`
 - `height(): float`
-- `isFreed(): bool` — Whether this layout no longer owns a native pointer. @internal
+- `setAlign(DrawTextAlign $align): TextLayout`
 - `setFont(FontDescriptor $font): TextLayout`
 - `setWidth(float $width): TextLayout`
 - `width(): float`
@@ -954,23 +929,55 @@ High-level text style that can produce both a default layout font and span attri
 
 - `__construct(?string $family = null, ?float $size = null, ?TextWeight $weight = null, ?TextItalic $italic = null, ?TextStretch $stretch = null, Color|array|null $color = null, Color|array|null $background = null, ?Underline $underline = null)`
 - `attributes(): array`
+- `backgroundValue(): ?Color` — The background color as a `Color`, or null if unset.
+- `colorValue(): ?Color` — The foreground color as a `Color`, or null if unset.
 - `font(): FontDescriptor`
+- `merge(TextStyle $override): TextStyle` — Merge another style's non-null fields on top of this style, preserving any properties left unset on $override.
 - `with(?string $family = null, ?float $size = null, ?TextWeight $weight = null, ?TextItalic $italic = null, ?TextStretch $stretch = null, Color|array|null $color = null, Color|array|null $background = null, ?Underline $underline = null): TextStyle`
 
-## Async & utilities
+## Dialogs
+
+### `Dialogs`
+
+`Libui\Dialogs`
+
+Dialog helpers bound to a parent Window, so call sites don't repeat $parent.
+
+- `static for(Window $parent): Dialogs`
+- `__construct(Window $parent)`
+- `error(string $title, string $description): void`
+- `msgBox(string $title, string $description): void`
+- `openFile(): ?string`
+- `openFolder(): ?string`
+- `saveFile(): ?string`
+
+### `Ui`
+
+`Libui\Generated\Ui`
+
+GENERATED facade for libui free functions (dialogs, etc.). DO NOT EDIT.
+
+- `static msgBox(Window $parent, string $title, string $description): void` — Message box dialog window. A message box displayed in a new window indicating a common message.
+- `static msgBoxError(Window $parent, string $title, string $description): void` — Error message box dialog window. A message box displayed in a new window indicating an error. On some systems this ma...
+- `static openFile(Window $parent): string` — File chooser dialog window to select a single file.
+- `static openFolder(Window $parent): string` — Folder chooser dialog window to select a single folder.
+- `static saveFile(Window $parent): string` — Save file dialog window. The user is asked to confirm overwriting existing files, should the chosen file path already...
+
+## Utilities
 
 ### `Image`
 
 `Libui\Image`
 
-Image widget and helper for working with uiImage.
+Image helper for working with uiImage.
 
 - `static fromPng(string $path): static` — Creates an Image from a PNG file.
 - `static fromRgba(string $rgbaData, int $width, int $height): static` — Creates an Image from raw RGBA bytes.
 - `__construct(float $width, float $height)` — Creates a new empty image with the specified dimensions.
-- `append(string $pixels, int $pixelWidth, int $pixelHeight, int $byteStride): void` — Appends RGBA pixel data to the image.
+- `append(string $pixels, int $pixelWidth, int $pixelHeight, int $byteStride): static` — Appends RGBA pixel data to the image.
 - `free(): void` — Frees the image and releases its resources.
 - `handle(): ?CData` — Returns the native uiImage handle.
+- `isFreed(): bool` — Returns whether this image has already been freed.
 
 ### `Clipboard`
 
@@ -981,21 +988,45 @@ Minimal cross-platform clipboard access.
 - `static copy(string $text): bool` — Put $text on the system clipboard. Returns false if no tool is available.
 - `static paste(): ?string` — Read the clipboard's text contents, or null if unavailable.
 
-## Dialogs
+## Testing
 
-### `Ui`
+### `CallbackSpy`
 
-`Libui\Generated\Ui`
+`Libui\Testing\CallbackSpy`
 
-GENERATED facade for libui free functions (dialogs, etc.). DO NOT EDIT.
+A callable test double that records every invocation.
 
-- `static msgBox(Control $parent, string $title, string $description): void` — Message box dialog window. A message box displayed in a new window indicating a common message.
-- `static msgBoxError(Control $parent, string $title, string $description): void` — Error message box dialog window. A message box displayed in a new window indicating an error. On some systems this ma...
-- `static openFile(Control $parent): string` — File chooser dialog window to select a single file.
-- `static openFolder(Control $parent): string` — Folder chooser dialog window to select a single folder.
-- `static saveFile(Control $parent): string` — Save file dialog window. The user is asked to confirm overwriting existing files, should the chosen file path already...
+- `__construct($inner = null)`
+- `__invoke(mixed ...$args): mixed` — Records the invocation and forwards to the optional delegate.
+- `argsOf(int $index): array` — The argument list captured for a single invocation.
+- `called(): bool` — Whether this spy has been invoked at least once.
+- `calls(): array` — All recorded argument lists, in call order.
+- `count(): int` — Number of times this spy has been invoked.
+- `lastArgs(): array` — The arguments of the most recent invocation.
+- `reset(): void` — Forgets all recorded invocations.
 
-## Enums
+### `Inspect`
+
+`Libui\Testing\Inspect`
+
+Read-only introspection over what libui actually exposes headlessly.
+
+- `static callbacksRegisteredBy(callable $register): int` — Count the event trampolines retained while running $register.
+- `static isEnabled(Control $control): bool` — Whether the control is enabled for user interaction.
+- `static isToplevel(Control $control): bool` — Whether the control is a toplevel widget (e.g. a Window).
+- `static isVisible(Control $control): bool` — Whether the control's own visibility flag is set.
+
+## Exceptions
+
+### `MenuOrderException`
+
+`Libui\Exception\MenuOrderException` — extends `LogicException`
+
+Thrown when a Menu is created after a Window already exists.
+
+_No public methods._
+
+## Enums & flags
 
 - **`Align`** — Fill, Start, Center, End
 - **`At`** — Leading, Top, Trailing, Bottom
@@ -1017,5 +1048,5 @@ GENERATED facade for libui free functions (dialogs, etc.). DO NOT EDIT.
 - **`UnderlineColor`** — Custom, Spelling, Grammar, Auxiliary
 - **`WindowCornerStyle`** — None, Rounded, RoundedSmall
 - **`WindowResizeEdge`** — Left, Top, Right, Bottom, TopLeft, TopRight, BottomLeft, BottomRight
-- **`Modifiers`** — flags/constants
+- **`Modifiers`** — flags: Ctrl, Alt, Shift, Super (`has(int $mask, int $flag): bool`)
 

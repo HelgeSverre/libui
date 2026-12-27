@@ -165,4 +165,71 @@ final class TableCellValueTest extends LibuiTestCase
         $callbacks = $prop->getValue($this->model($d));
         $this->assertNull($callbacks['CellValue'](null, null, 0, 0));
     }
+
+    public function testSetCellValueInvokesCellValueChangedAfterSetCellValue(): void
+    {
+        $d = new class extends TableModelDelegate {
+            /** @var list<array{string, int, int, mixed}> */
+            public array $events = [];
+
+            public function numColumns(): int
+            {
+                return 2;
+            }
+
+            public function numRows(): int
+            {
+                return 1;
+            }
+
+            public function cellValue(int $row, int $column): string
+            {
+                return '';
+            }
+
+            public function setCellValue(int $row, int $column, mixed $value): void
+            {
+                $this->events[] = ['set', $row, $column, $value];
+            }
+
+            public function cellValueChanged(int $row, int $column): void
+            {
+                $this->events[] = ['changed', $row, $column, null];
+            }
+        };
+
+        $model = $this->model($d);
+        $prop = new \ReflectionProperty(TableModel::class, 'callbacks');
+        /** @var array<string, callable> $callbacks */
+        $callbacks = $prop->getValue($model);
+
+        $ffi = \Libui\Ffi::get();
+        $strVal = $ffi->uiNewTableValueString('edited');
+        try {
+            $callbacks['SetCellValue'](null, null, 0, 1, $strVal);
+        } finally {
+            $ffi->uiFreeTableValue($strVal);
+        }
+
+        $intVal = $ffi->uiNewTableValueInt(42);
+        try {
+            $callbacks['SetCellValue'](null, null, 0, 0, $intVal);
+        } finally {
+            $ffi->uiFreeTableValue($intVal);
+        }
+
+        $callbacks['SetCellValue'](null, null, 0, 0, null);
+
+        $this->assertSame(
+            [
+                ['set',     0, 1, 'edited'],
+                ['changed', 0, 1, null],
+                ['set',     0, 0, 42],
+                ['changed', 0, 0, null],
+                ['set',     0, 0, null],
+                ['changed', 0, 0, null],
+            ],
+            $d->events,
+        );
+    }
 }

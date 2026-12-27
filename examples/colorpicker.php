@@ -65,7 +65,7 @@ function rgbToHsl(float $r, float $g, float $b): array
     $min = min($r, $g, $b);
     $l = ($max + $min) / 2;
     $d = $max - $min;
-    if ($d == 0.0) {
+    if ($d === 0.0) {
         return [0.0, 0.0, $l];
     }
     $s = $d / (1 - abs((2 * $l) - 1));

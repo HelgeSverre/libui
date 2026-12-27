@@ -8,7 +8,10 @@ use Libui\Box;
 use Libui\Build;
 use Libui\Entry;
 use Libui\Form;
+use Libui\Group;
 use Libui\Label;
+use Libui\MultilineEntry;
+use Libui\Tab;
 use Libui\Window;
 
 /**
@@ -68,6 +71,70 @@ final class BuildTest extends LibuiTestCase
         ]);
 
         $this->assertSame(2, $form->numChildren());
+        $this->assertTrue($form->padded());
+    }
+
+    public function testFormAcceptsStretchyFields(): void
+    {
+        $name = new Entry()->setText('Ada');
+        $notes = new MultilineEntry()->setText('Hello');
+        $form = Build::form([
+            'Name' => $name,
+            'Notes' => Build::stretchy($notes),
+        ]);
+
+        $this->assertSame(2, $form->numChildren());
+        $this->assertSame(['Name' => 'Ada', 'Notes' => 'Hello'], $form->values());
+    }
+
+    public function testGroupConstructorMarginedOption(): void
+    {
+        $plain = new Group('Plain');
+        $this->assertFalse($plain->margined());
+
+        $margined = new Group('Margined', margined: true);
+        $this->assertTrue($margined->margined());
+    }
+
+    public function testGroupReturnsMarginedGroupWithChild(): void
+    {
+        $group = Build::group('Details', new Label('content'));
+
+        $this->assertInstanceOf(Group::class, $group);
+        $this->assertSame('Details', $group->title());
+        $this->assertTrue($group->margined());
+    }
+
+    public function testGroupMarginedCanBeDisabled(): void
+    {
+        $group = Build::group('Details', new Label('content'), margined: false);
+
+        $this->assertFalse($group->margined());
+    }
+
+    public function testTabsReturnsMarginedTabByDefault(): void
+    {
+        $tab = Build::tabs([
+            'One' => new Label('1'),
+            'Two' => new Label('2'),
+        ]);
+
+        $this->assertInstanceOf(Tab::class, $tab);
+        $this->assertSame(2, $tab->numPages());
+        $this->assertTrue($tab->margined(0));
+        $this->assertTrue($tab->margined(1));
+    }
+
+    public function testTabsMarginedCanBeDisabled(): void
+    {
+        $tab = Build::tabs([
+            'One' => new Label('1'),
+            'Two' => new Label('2'),
+        ], margined: false);
+
+        $this->assertSame(2, $tab->numPages());
+        $this->assertFalse($tab->margined(0));
+        $this->assertFalse($tab->margined(1));
     }
 
     public function testWindowReturnsWindowWithChild(): void
@@ -86,5 +153,14 @@ final class BuildTest extends LibuiTestCase
 
         $this->assertFalse(\FFI::isNull($window->handle()));
         $this->assertFalse($window->margined());
+    }
+
+    public function testWindowAcceptsHasMenubarOption(): void
+    {
+        $window = Build::window('T', 320, 240, new Label('a'), margined: true, hasMenubar: true);
+
+        $this->assertInstanceOf(Window::class, $window);
+        $this->assertFalse(\FFI::isNull($window->handle()));
+        $this->assertTrue($window->margined());
     }
 }

@@ -36,6 +36,22 @@ final class WindowSizeTest extends LibuiTestCase
         $this->assertGreaterThan(0, $height);
     }
 
+    public function testSetContentSizeUpdatesFallbackDimensions(): void
+    {
+        $window = new Window('Resize', 320, 240, false);
+
+        $this->assertSame($window, $window->setContentSize(512, 384));
+
+        $widthProp = new \ReflectionProperty(Window::class, 'width');
+        $heightProp = new \ReflectionProperty(Window::class, 'height');
+        $this->assertSame(512, $widthProp->getValue($window));
+        $this->assertSame(384, $heightProp->getValue($window));
+
+        [$width, $height] = $window->getContentSize();
+        $this->assertSame(512, $width);
+        $this->assertSame(384, $height);
+    }
+
     public function testGetPositionReturnsTwoInts(): void
     {
         $window = new Window('Position', 320, 240, false);

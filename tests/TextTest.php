@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Libui\Tests;
 
 use Libui\Color;
+use Libui\Ffi;
 use Libui\Generated\Enum\AttributeType;
+use Libui\Generated\Enum\DrawTextAlign;
 use Libui\Generated\Enum\TextItalic;
 use Libui\Generated\Enum\TextStretch;
 use Libui\Generated\Enum\TextWeight;
@@ -14,6 +16,7 @@ use Libui\Generated\Enum\UnderlineColor;
 use Libui\Text\Attribute;
 use Libui\Text\AttributedString;
 use Libui\Text\FontDescriptor;
+use Libui\Text\OpenTypeFeatures;
 use Libui\Text\RichText;
 use Libui\Text\TextLayout;
 use Libui\Text\TextStyle;
@@ -27,7 +30,7 @@ final class TextTest extends TestCase
 {
     public static function setUpBeforeClass(): void
     {
-        \Libui\Ffi::init();
+        Ffi::init();
     }
 
     // ========================================================================
@@ -106,7 +109,8 @@ final class TextTest extends TestCase
         $str = new AttributedString('Test');
         $str->free();
 
-        $this->assertTrue(true, 'AttributedString::free() should complete without error');
+        $this->expectException(\LogicException::class);
+        $str->handle();
     }
 
     public function testAttributedStringFreeIsIdempotent(): void
@@ -115,7 +119,8 @@ final class TextTest extends TestCase
         $str->free();
         $str->free(); // must be a no-op, not a double uiFreeAttributedString abort
 
-        $this->assertTrue(true, 'free() twice did not abort');
+        $this->expectException(\LogicException::class);
+        $str->handle();
     }
 
     public function testTextLayoutOutlivesItsSourceStringScope(): void
@@ -240,7 +245,8 @@ final class TextTest extends TestCase
         $attr = new Attribute(AttributeType::Weight, 0, 5, TextWeight::Bold);
         $attr->free();
 
-        $this->assertTrue(true, 'Attribute::free() should complete without error');
+        $this->expectException(\LogicException::class);
+        $attr->handle();
     }
 
     // ========================================================================
@@ -341,7 +347,8 @@ final class TextTest extends TestCase
         $font = new FontDescriptor();
         $font->free();
 
-        $this->assertTrue(true, 'FontDescriptor::free() should complete without error');
+        // FontDescriptor owns PHP-managed FFI memory; free() is a safe no-op.
+        $this->assertFalse(\FFI::isNull($font->handle()));
     }
 
     // ========================================================================
@@ -381,8 +388,7 @@ final class TextTest extends TestCase
         $layout = new TextLayout($str);
         $layout->setWidth(200.0);
 
-        $width = $layout->width();
-        $this->assertIsFloat($width);
+        $this->assertSame(200.0, $layout->width());
     }
 
     public function testTextLayoutHeight(): void
@@ -390,8 +396,7 @@ final class TextTest extends TestCase
         $str = new AttributedString('Hello World');
         $layout = new TextLayout($str);
 
-        $height = $layout->height();
-        $this->assertIsFloat($height);
+        $this->assertGreaterThan(0.0, $layout->height());
     }
 
     public function testTextLayoutExtents(): void
@@ -400,8 +405,9 @@ final class TextTest extends TestCase
         $layout = new TextLayout($str);
 
         $extents = $layout->extents();
-        $this->assertIsArray($extents);
         $this->assertCount(2, $extents);
+        $this->assertGreaterThan(0.0, $extents[0]);
+        $this->assertGreaterThan(0.0, $extents[1]);
     }
 
     public function testTextLayoutFree(): void
@@ -410,7 +416,7 @@ final class TextTest extends TestCase
         $layout = new TextLayout($str);
         $layout->free();
 
-        $this->assertTrue(true, 'TextLayout::free() should complete without error');
+        $this->assertTrue($layout->isFreed());
     }
 
     // ========================================================================
@@ -600,11 +606,8 @@ final class TextTest extends TestCase
 
         $layout->setWidth(100.0);
 
-        $width = $layout->width();
-        $height = $layout->height();
-
-        $this->assertIsFloat($width);
-        $this->assertIsFloat($height);
+        $this->assertSame(100.0, $layout->width());
+        $this->assertGreaterThan(0.0, $layout->height());
     }
 
     // ========================================================================
@@ -662,7 +665,9 @@ final class TextTest extends TestCase
         $attributes = $style->attributes();
 
         $this->assertCount(8, $attributes);
-        $this->assertContainsOnlyInstancesOf(Attribute::class, $attributes);
+        foreach ($attributes as $attribute) {
+            $this->assertFalse(\FFI::isNull($attribute->handle()));
+        }
     }
 
     public function testTextStyleWithMergesOverridesAndKeepsTheRest(): void
@@ -710,15 +715,274 @@ final class TextTest extends TestCase
         $extents = RichText::create()->append('Hello World')->measure(200.0);
 
         $this->assertCount(2, $extents);
-        $this->assertIsFloat($extents[0]);
-        $this->assertIsFloat($extents[1]);
+        $this->assertGreaterThan(0.0, $extents[0]);
+        $this->assertGreaterThan(0.0, $extents[1]);
     }
 
     public function testRichTextHeightIsNonNegative(): void
     {
         $height = RichText::create()->append('Hello World')->height(200.0);
 
-        $this->assertIsFloat($height);
         $this->assertGreaterThanOrEqual(0.0, $height);
+    }
+
+    // ========================================================================
+    // NEW API & REGRESSION TESTS (Items 7-12)
+    // ========================================================================
+
+    public function testAttributeUnderlineColorAcceptsCustomColor(): void
+    {
+        $custom = Color::rgba(0.25, 0.5, 0.75, 0.8);
+        $attr = Attribute::underlineColor(UnderlineColor::Custom, $custom);
+
+        $ffi = Ffi::get();
+        $u = $ffi->new('uiUnderlineColor[1]');
+        $rgba = $ffi->new('double[4]');
+        $ffi->uiAttributeUnderlineColor(
+            $attr->handle(),
+            \FFI::addr($u[0]),
+            \FFI::addr($rgba[0]),
+            \FFI::addr($rgba[1]),
+            \FFI::addr($rgba[2]),
+            \FFI::addr($rgba[3]),
+        );
+
+        $this->assertSame(UnderlineColor::Custom->value, $u[0]);
+        $this->assertEqualsWithDelta(0.25, $rgba[0], 1e-9);
+        $this->assertEqualsWithDelta(0.5, $rgba[1], 1e-9);
+        $this->assertEqualsWithDelta(0.75, $rgba[2], 1e-9);
+        $this->assertEqualsWithDelta(0.8, $rgba[3], 1e-9);
+
+        // One-argument form remains supported for backwards compatibility.
+        $spelling = Attribute::underlineColor(UnderlineColor::Spelling);
+        $u2 = $ffi->new('uiUnderlineColor[1]');
+        $rgba2 = $ffi->new('double[4]');
+        $ffi->uiAttributeUnderlineColor(
+            $spelling->handle(),
+            \FFI::addr($u2[0]),
+            \FFI::addr($rgba2[0]),
+            \FFI::addr($rgba2[1]),
+            \FFI::addr($rgba2[2]),
+            \FFI::addr($rgba2[3]),
+        );
+        $this->assertSame(UnderlineColor::Spelling->value, $u2[0]);
+    }
+
+    public function testAttributeFeaturesAppliesToAttributedString(): void
+    {
+        $features = new OpenTypeFeatures()->add('liga', 1);
+        $attr = Attribute::features($features);
+
+        $str = new AttributedString();
+        $str->append('office', $attr);
+
+        $this->assertSame('office', $str->text());
+    }
+
+    public function testAttributedStringDeleteAndText(): void
+    {
+        $str = new AttributedString('Hello World');
+        $this->assertSame('Hello World', $str->text());
+
+        $result = $str->delete(5, 11);
+        $this->assertSame($str, $result);
+        $this->assertSame('Hello', $str->text());
+        $this->assertSame(5, $str->len());
+
+        // Unicode round-trip and delete_() deprecated alias compatibility.
+        $str->append(' 😀!');
+        $this->assertSame('Hello 😀!', $str->text());
+        $str->delete_(6, 10);
+        $this->assertSame('Hello !', $str->text());
+    }
+
+    public function testTextLayoutAlignAndFontGettersAndSetAlign(): void
+    {
+        $font1 = new FontDescriptor('Arial', 12.0);
+        $font2 = new FontDescriptor('Helvetica', 20.0);
+        $layout = new TextLayout(new AttributedString('Alignment test'), $font1, 200.0, DrawTextAlign::Center);
+
+        $this->assertSame(DrawTextAlign::Center, $layout->align());
+        $this->assertSame($font1, $layout->font());
+
+        $this->assertSame($layout, $layout->setAlign(DrawTextAlign::Right));
+        $this->assertSame(DrawTextAlign::Right, $layout->align());
+
+        $layout->setFont($font2);
+        $this->assertSame($font2, $layout->font());
+        $this->assertGreaterThan(0.0, $layout->extents()[0]);
+
+        // extentsCData() remains available for backwards compatibility and is marked @deprecated.
+        $extentsCData = $layout->extentsCData();
+        $this->assertGreaterThan(0.0, $extentsCData[0]);
+        $doc = new \ReflectionMethod(TextLayout::class, 'extentsCData')->getDocComment();
+        $this->assertIsString($doc);
+        $this->assertStringContainsString('@deprecated', $doc);
+
+        $layout->free();
+        $this->expectException(\LogicException::class);
+        $layout->setAlign(DrawTextAlign::Left);
+    }
+
+    public function testFontDescriptorCloneDoesNotAliasCData(): void
+    {
+        $original = new FontDescriptor('Courier', 14.0, TextWeight::Bold, TextItalic::Italic, TextStretch::Expanded);
+        $copy = clone $original;
+
+        $this->assertSame('Courier', $copy->family());
+        $this->assertSame(14.0, $copy->size());
+        $this->assertSame(TextWeight::Bold, $copy->weight());
+        $this->assertSame(TextItalic::Italic, $copy->italic());
+        $this->assertSame(TextStretch::Expanded, $copy->stretch());
+
+        // Mutate every property on the clone; original must stay untouched.
+        $copy
+            ->setFamily('Helvetica')
+            ->setSize(24.0)
+            ->setWeight(TextWeight::Light)
+            ->setItalic(TextItalic::Normal)
+            ->setStretch(TextStretch::Condensed);
+
+        $this->assertSame('Courier', $original->family());
+        $this->assertSame(14.0, $original->size());
+        $this->assertSame(TextWeight::Bold, $original->weight());
+        $this->assertSame(TextItalic::Italic, $original->italic());
+        $this->assertSame(TextStretch::Expanded, $original->stretch());
+
+        $this->assertSame('Helvetica', $copy->family());
+        $this->assertSame(24.0, $copy->size());
+        $this->assertSame(TextWeight::Light, $copy->weight());
+        $this->assertSame(TextItalic::Normal, $copy->italic());
+        $this->assertSame(TextStretch::Condensed, $copy->stretch());
+    }
+
+    public function testFontDescriptorSystemDefaultReturnsValidFont(): void
+    {
+        $font = FontDescriptor::systemDefault();
+
+        $this->assertNotSame('', $font->family());
+        $this->assertGreaterThan(0.0, $font->size());
+    }
+
+    public function testTextStyleMergeAndColorValueGetters(): void
+    {
+        $empty = new TextStyle();
+        $this->assertNull($empty->colorValue());
+        $this->assertNull($empty->backgroundValue());
+
+        $base = new TextStyle(
+            family: 'Helvetica',
+            size: 14.0,
+            weight: TextWeight::Normal,
+            color: Color::rgb(0x11_2233),
+            background: Color::rgb(0xFF_FFEE),
+            underline: Underline::Single,
+        );
+
+        $fg = $base->colorValue();
+        $bg = $base->backgroundValue();
+        $this->assertInstanceOf(Color::class, $fg);
+        $this->assertInstanceOf(Color::class, $bg);
+        $this->assertSame(0x11_2233, $fg->toHex());
+        $this->assertSame(0xFF_FFEE, $bg->toHex());
+
+        $override = new TextStyle(weight: TextWeight::Bold, italic: TextItalic::Italic);
+        $merged = $base->merge($override);
+
+        $this->assertSame('Helvetica', $merged->family);
+        $this->assertSame(14.0, $merged->size);
+        $this->assertSame(TextWeight::Bold, $merged->weight);
+        $this->assertSame(TextItalic::Italic, $merged->italic);
+        $this->assertSame($base->color, $merged->color);
+        $this->assertSame($base->background, $merged->background);
+        $this->assertSame(Underline::Single, $merged->underline);
+
+        // Original styles are untouched.
+        $this->assertSame(TextWeight::Normal, $base->weight);
+        $this->assertNull($override->color);
+    }
+
+    public function testRichTextAppendMergesPartialStyleOntoDefaultStyle(): void
+    {
+        $defaultColor = Color::rgba(0.2, 0.4, 0.6, 1.0);
+        $defaultBg = Color::rgba(0.9, 0.8, 0.7, 1.0);
+        $default = new TextStyle(
+            family: 'Helvetica',
+            size: 16.0,
+            color: $defaultColor,
+            background: $defaultBg,
+            underline: Underline::Single,
+        );
+
+        $rich = RichText::create($default)
+            ->append('base ')
+            ->append('bold', new TextStyle(weight: TextWeight::Bold));
+
+        $this->assertSame('base bold', $rich->string()->text());
+
+        // Inspect native attributes applied to the second span ("bold", bytes 5..9):
+        // default color, background, and underline must all be preserved alongside Bold.
+        $ffi = Ffi::get();
+        $spanTypes = [];
+        $callback = static function ($s, $attr, int $start, int $end, $data) use ($ffi, &$spanTypes): int {
+            if ($start <= 5 && $end >= 9) {
+                $spanTypes[] = $ffi->uiAttributeGetType($attr);
+            }
+
+            return 0; // uiForEachContinue
+        };
+        /** @var callable(mixed, callable, mixed): void $forEach */
+        $forEach = [$ffi, 'uiAttributedStringForEachAttribute'];
+        $forEach($rich->string()->handle(), $callback, null);
+
+        $this->assertContains(AttributeType::Color->value, $spanTypes);
+        $this->assertContains(AttributeType::Background->value, $spanTypes);
+        $this->assertContains(AttributeType::Underline->value, $spanTypes);
+        $this->assertContains(AttributeType::Weight->value, $spanTypes);
+    }
+
+    public function testAttributeColorAndBackgroundAcceptColorDirectly(): void
+    {
+        $ffi = Ffi::get();
+
+        $fgColor = Color::rgba(0.2, 0.4, 0.6, 0.8);
+        $fg = Attribute::color($fgColor);
+        $this->assertSame(AttributeType::Color->value, $ffi->uiAttributeGetType($fg->handle()));
+
+        $rgba = $ffi->new('double[4]');
+        $ffi->uiAttributeColor(
+            $fg->handle(),
+            \FFI::addr($rgba[0]),
+            \FFI::addr($rgba[1]),
+            \FFI::addr($rgba[2]),
+            \FFI::addr($rgba[3]),
+        );
+        $this->assertEqualsWithDelta(0.2, $rgba[0], 1e-9);
+        $this->assertEqualsWithDelta(0.4, $rgba[1], 1e-9);
+        $this->assertEqualsWithDelta(0.6, $rgba[2], 1e-9);
+        $this->assertEqualsWithDelta(0.8, $rgba[3], 1e-9);
+
+        $bgColor = Color::rgba(0.9, 0.7, 0.5, 0.25);
+        $bg = Attribute::background($bgColor);
+        $this->assertSame(AttributeType::Background->value, $ffi->uiAttributeGetType($bg->handle()));
+
+        $bgRgba = $ffi->new('double[4]');
+        $ffi->uiAttributeColor(
+            $bg->handle(),
+            \FFI::addr($bgRgba[0]),
+            \FFI::addr($bgRgba[1]),
+            \FFI::addr($bgRgba[2]),
+            \FFI::addr($bgRgba[3]),
+        );
+        $this->assertEqualsWithDelta(0.9, $bgRgba[0], 1e-9);
+        $this->assertEqualsWithDelta(0.7, $bgRgba[1], 1e-9);
+        $this->assertEqualsWithDelta(0.5, $bgRgba[2], 1e-9);
+        $this->assertEqualsWithDelta(0.25, $bgRgba[3], 1e-9);
+
+        // Float-channel signatures remain supported for backwards compatibility.
+        $fgFloats = Attribute::color(0.1, 0.2, 0.3, 0.4);
+        $bgFloats = Attribute::background(0.5, 0.6, 0.7, 0.8);
+        $this->assertSame(AttributeType::Color->value, $ffi->uiAttributeGetType($fgFloats->handle()));
+        $this->assertSame(AttributeType::Background->value, $ffi->uiAttributeGetType($bgFloats->handle()));
     }
 }

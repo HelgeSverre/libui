@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace Libui;
 
 /**
- * An immutable RGBA colour, stored as normalized 0..1 channels (libui-native).
+ * An immutable RGBA color, stored as normalized 0..1 channels (libui-native).
  *
- * The one typed way to express a colour across the binding — drawing brushes,
- * text attributes, colour buttons, table backgrounds. Construct it the way you
- * already think about colour (hex int, hex string, 0..1 floats, 8-bit ints, or a
- * named constant) and hand it to any colour-consuming API.
+ * The one typed way to express a color across the binding — drawing brushes,
+ * text attributes, color buttons, table backgrounds. Construct it the way you
+ * already think about color (hex int, hex string, 0..1 floats, 8-bit ints, or a
+ * named constant) and hand it to any color-consuming API.
  *
  *   Color::rgb(0x312B90)            // hex int
  *   Color::rgba(0.19, 0.17, 0.56)   // 0..1 floats
@@ -21,22 +21,22 @@ namespace Libui;
  * Float inputs are clamped to 0..1 (forgiving); out-of-range hex/8-bit values
  * throw, since those are almost always a typo rather than rounding drift.
  */
-final class Color
+final readonly class Color
 {
     private function __construct(
-        public readonly float $r,
-        public readonly float $g,
-        public readonly float $b,
-        public readonly float $a,
+        public float $r,
+        public float $g,
+        public float $b,
+        public float $a,
     ) {}
 
-    /** Colour from 0..1 float channels. Out-of-range values are clamped. */
+    /** Color from 0..1 float channels. Out-of-range values are clamped. */
     public static function rgba(float $r, float $g, float $b, float $a = 1.0): self
     {
         return new self(self::clamp($r), self::clamp($g), self::clamp($b), self::clamp($a));
     }
 
-    /** Colour from a `0xRRGGBB` integer, with optional 0..1 alpha. */
+    /** Color from a `0xRRGGBB` integer, with optional 0..1 alpha. */
     public static function rgb(int $hex, float $a = 1.0): self
     {
         if ($hex < 0 || $hex > 0xFFFFFF) {
@@ -46,7 +46,7 @@ final class Color
         return self::rgb255(($hex >> 16) & 0xFF, ($hex >> 8) & 0xFF, $hex & 0xFF, $a);
     }
 
-    /** Colour from 8-bit (0-255) channels, with optional 0..1 alpha. */
+    /** Color from 8-bit (0-255) channels, with optional 0..1 alpha. */
     public static function rgb255(int $r, int $g, int $b, float $a = 1.0): self
     {
         foreach (['r' => $r, 'g' => $g, 'b' => $b] as $name => $value) {
@@ -58,7 +58,7 @@ final class Color
         return new self($r / 255, $g / 255, $b / 255, self::clamp($a));
     }
 
-    /** Colour from a `#RGB`, `#RRGGBB`, or `#RRGGBBAA` string (leading `#` optional). */
+    /** Color from a `#RGB`, `#RRGGBB`, or `#RRGGBBAA` string (leading `#` optional). */
     public static function hex(string $hex): self
     {
         $digits = ltrim($hex, '#');
@@ -82,7 +82,7 @@ final class Color
     /**
      * Coerce a Color or an `[r, g, b]` / `[r, g, b, a]` float array into a Color.
      *
-     * Lets colour-consuming APIs accept either form; arrays default to opaque.
+     * Lets color-consuming APIs accept either form; arrays default to opaque.
      *
      * @param self|array{float,float,float}|array{float,float,float,float} $color
      */
@@ -126,7 +126,7 @@ final class Color
         return [$this->r, $this->g, $this->b, $this->a];
     }
 
-    /** The colour as a `0xRRGGBB` integer (alpha dropped). */
+    /** The color as a `0xRRGGBB` integer (alpha dropped). */
     public function toHex(): int
     {
         return (self::to255($this->r) << 16) | (self::to255($this->g) << 8) | self::to255($this->b);

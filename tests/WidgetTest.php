@@ -16,19 +16,23 @@ use Libui\FontButton;
 use Libui\Form;
 use Libui\Generated\Enum\Align;
 use Libui\Generated\Enum\At;
+use Libui\Generated\MenuItem;
 use Libui\Grid;
-use Libui\Group;
 use Libui\Menu;
 use Libui\RadioButtons;
 use Libui\Separator;
 use Libui\Tab;
+use Libui\Text\FontDescriptor;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 
 /**
  * Comprehensive widget tests for all untested widgets.
  * Tests construction, property access, and basic functionality.
  */
 #[Group('smoke')]
-final class AAAWidgetTest extends LibuiTestCase
+final class WidgetTest extends LibuiTestCase
 {
     // ========================================================================
     // CONSTRUCTION TESTS
@@ -104,7 +108,7 @@ final class AAAWidgetTest extends LibuiTestCase
         $button = new FontButton();
         $font = $button->getFont();
 
-        $this->assertInstanceOf(\Libui\Text\FontDescriptor::class, $font);
+        $this->assertInstanceOf(FontDescriptor::class, $font);
         $this->assertNotSame('', $font->family()); // a default font is selected
         $this->assertGreaterThan(0.0, $font->size());
     }
@@ -115,14 +119,16 @@ final class AAAWidgetTest extends LibuiTestCase
         $this->assertFalse(\FFI::isNull($combo->handle()));
     }
 
-    /** @runInSeparateProcess */
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function testMenuConstructsSuccessfully(): void
     {
         $menu = new Menu('Test Menu');
         $this->assertFalse(\FFI::isNull($menu->handle()));
     }
 
-    /** @runInSeparateProcess */
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function testMenuItemConstructsSuccessfully(): void
     {
         $menu = new Menu('Test Menu');
@@ -157,9 +163,11 @@ final class AAAWidgetTest extends LibuiTestCase
     public function testRadioButtonsAppendMultipleItems(): void
     {
         $radio = new RadioButtons();
-        $radio->append('Option 1')->append('Option 2')->append('Option 3');
+        $result = $radio->append('Option 1')->append('Option 2')->append('Option 3');
 
-        $this->assertTrue(true, 'Multiple items should be appenable');
+        $this->assertSame($radio, $result);
+        $radio->setSelected(2);
+        $this->assertSame(2, $radio->selected());
     }
 
     public function testRadioButtonsSelectedDefault(): void
@@ -167,10 +175,8 @@ final class AAAWidgetTest extends LibuiTestCase
         $radio = new RadioButtons();
         $radio->append('Option 1')->append('Option 2');
 
-        $selected = $radio->selected();
-        $this->assertIsInt($selected);
         // Default selection is -1 (none selected)
-        $this->assertSame(-1, $selected);
+        $this->assertSame(-1, $radio->selected());
     }
 
     public function testRadioButtonsSetSelected(): void
@@ -257,8 +263,7 @@ final class AAAWidgetTest extends LibuiTestCase
         $button = new Button('Tab 1');
         $tab->append('First', $button);
 
-        $margined = $tab->margined(0);
-        $this->assertIsBool($margined);
+        $this->assertFalse($tab->margined(0));
     }
 
     public function testTabSetMargined(): void
@@ -308,8 +313,7 @@ final class AAAWidgetTest extends LibuiTestCase
     public function testGridPaddedDefault(): void
     {
         $grid = new Grid();
-        $padded = $grid->padded();
-        $this->assertIsBool($padded);
+        $this->assertFalse($grid->padded());
     }
 
     public function testGridSetPadded(): void
@@ -390,8 +394,7 @@ final class AAAWidgetTest extends LibuiTestCase
     public function testFormPaddedDefault(): void
     {
         $form = new Form();
-        $padded = $form->padded();
-        $this->assertIsBool($padded);
+        $this->assertFalse($form->padded());
     }
 
     public function testFormSetPadded(): void
@@ -466,8 +469,7 @@ final class AAAWidgetTest extends LibuiTestCase
         $combo = new EditableCombobox();
         $combo->append('Option 1');
 
-        $text = $combo->text();
-        $this->assertIsString($text);
+        $this->assertSame('', $combo->text());
     }
 
     public function testEditableComboboxSetText(): void
@@ -500,18 +502,20 @@ final class AAAWidgetTest extends LibuiTestCase
     // We mark these to run in separate processes to avoid this issue.
     // ========================================================================
 
-    /** @runInSeparateProcess */
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function testMenuAppendItem(): void
     {
         $menu = new Menu('Test Menu');
 
         $item = $menu->appendItem('Test Item');
 
-        $this->assertInstanceOf(\Libui\Generated\MenuItem::class, $item);
+        $this->assertInstanceOf(MenuItem::class, $item);
         $this->assertFalse(\FFI::isNull($item->handle()));
     }
 
-    /** @runInSeparateProcess */
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function testMenuAppendSeparator(): void
     {
         $menu = new Menu('Test Menu');
@@ -521,36 +525,39 @@ final class AAAWidgetTest extends LibuiTestCase
         $this->assertSame($menu, $result);
     }
 
-    /** @runInSeparateProcess */
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function testMenuAppendQuitItem(): void
     {
         $menu = new Menu('Test Menu');
 
         $item = $menu->appendQuitItem();
 
-        $this->assertInstanceOf(\Libui\Generated\MenuItem::class, $item);
+        $this->assertInstanceOf(MenuItem::class, $item);
         $this->assertFalse(\FFI::isNull($item->handle()));
     }
 
-    /** @runInSeparateProcess */
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function testMenuAppendPreferencesItem(): void
     {
         $menu = new Menu('Test Menu');
 
         $item = $menu->appendPreferencesItem();
 
-        $this->assertInstanceOf(\Libui\Generated\MenuItem::class, $item);
+        $this->assertInstanceOf(MenuItem::class, $item);
         $this->assertFalse(\FFI::isNull($item->handle()));
     }
 
-    /** @runInSeparateProcess */
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function testMenuAppendAboutItem(): void
     {
         $menu = new Menu('Test Menu');
 
         $item = $menu->appendAboutItem();
 
-        $this->assertInstanceOf(\Libui\Generated\MenuItem::class, $item);
+        $this->assertInstanceOf(MenuItem::class, $item);
         $this->assertFalse(\FFI::isNull($item->handle()));
     }
 
@@ -560,7 +567,8 @@ final class AAAWidgetTest extends LibuiTestCase
     // MENU ITEM TESTS
     // ========================================================================
 
-    /** @runInSeparateProcess */
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function testMenuItemSetChecked(): void
     {
         $menu = new Menu('Test Menu');
@@ -570,18 +578,19 @@ final class AAAWidgetTest extends LibuiTestCase
         $this->assertSame($item, $result);
     }
 
-    /** @runInSeparateProcess */
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function testMenuItemChecked(): void
     {
         $menu = new Menu('Test Menu');
         $item = $menu->appendCheckItem('Test');
         $item->setChecked(true);
 
-        $checked = $item->checked();
-        $this->assertIsBool($checked);
+        $this->assertTrue($item->checked());
     }
 
-    /** @runInSeparateProcess */
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function testMenuItemEnable(): void
     {
         $menu = new Menu('Test Menu');
@@ -591,7 +600,8 @@ final class AAAWidgetTest extends LibuiTestCase
         $this->assertSame($item, $result);
     }
 
-    /** @runInSeparateProcess */
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function testMenuItemDisable(): void
     {
         $menu = new Menu('Test Menu');
@@ -601,7 +611,8 @@ final class AAAWidgetTest extends LibuiTestCase
         $this->assertSame($item, $result);
     }
 
-    /** @runInSeparateProcess */
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function testMenuItemOnClicked(): void
     {
         $menu = new Menu('Test Menu');
@@ -826,9 +837,8 @@ final class AAAWidgetTest extends LibuiTestCase
         $button1 = new Button('Button 1');
         $button2 = new Button('Button 2');
 
-        $grid->append($button1, 0, 0, 1, 1, 0, Align::Fill, 0, Align::Fill);
-        $grid->append($button2, 1, 0, 1, 1, 0, Align::Fill, 0, Align::Fill);
-
-        $this->assertTrue(true, 'Grid with children should work');
+        $this->assertSame($grid, $grid->append($button1, 0, 0, 1, 1, 0, Align::Fill, 0, Align::Fill));
+        $this->assertSame($grid, $grid->append($button2, 1, 0, 1, 1, 0, Align::Fill, 0, Align::Fill));
+        $this->assertFalse(\FFI::isNull($grid->handle()));
     }
 }

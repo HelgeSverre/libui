@@ -25,9 +25,22 @@ final class AreaScrollTest extends LibuiTestCase
     {
         $area = $this->makeScrollingArea();
 
-        $area->scrollTo(10.0, 20.0, 100.0, 50.0);
+        $result = $area->scrollTo(10.0, 20.0, 100.0, 50.0);
 
+        $this->assertSame($area, $result);
         $this->assertFalse(\FFI::isNull($area->handle()));
+    }
+
+    public function testFluentAreaMethodsReturnSameInstance(): void
+    {
+        $area = $this->makeScrollingArea();
+
+        $result = $area
+            ->setSize(1200, 900)
+            ->scrollTo(0.0, 100.0, 400.0, 300.0)
+            ->queueRedrawAll();
+
+        $this->assertSame($area, $result);
     }
 
     /**

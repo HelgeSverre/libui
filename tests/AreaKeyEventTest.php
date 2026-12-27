@@ -6,6 +6,8 @@ namespace Libui\Tests;
 
 use Libui\Draw\Params\AreaKeyEvent;
 use Libui\Ffi;
+use Libui\Generated\Enum\ExtKey;
+use Libui\Generated\Flags\Modifiers;
 
 /**
  * Regression test for the `char Key` cast: PHP FFI binds a C `char` to a
@@ -41,5 +43,32 @@ final class AreaKeyEventTest extends LibuiTestCase
 
         $this->assertSame(0, $event->key, 'a NUL key should decode to 0');
         $this->assertSame('', $event->char(), 'char() of an extended key should be empty');
+    }
+
+    public function testClassIsReadonly(): void
+    {
+        $this->assertTrue(new \ReflectionClass(AreaKeyEvent::class)->isReadOnly());
+    }
+
+    public function testHasModifierChecksBitmask(): void
+    {
+        $event = new AreaKeyEvent(97, 0, 0, Modifiers::Ctrl | Modifiers::Shift, false);
+
+        $this->assertTrue($event->hasModifier(Modifiers::Ctrl));
+        $this->assertTrue($event->hasModifier(Modifiers::Shift));
+        $this->assertTrue($event->hasModifier(Modifiers::Ctrl | Modifiers::Shift));
+        $this->assertFalse($event->hasModifier(Modifiers::Alt));
+        $this->assertFalse($event->hasModifier(Modifiers::Super));
+    }
+
+    public function testExtKeyReturnsEnumOrNull(): void
+    {
+        $extended = new AreaKeyEvent(0, ExtKey::Escape->value, 0, 0, false);
+        $printable = new AreaKeyEvent(97, 0, 0, 0, false);
+        $unknown = new AreaKeyEvent(0, 9999, 0, 0, false);
+
+        $this->assertSame(ExtKey::Escape, $extended->extKey());
+        $this->assertNull($printable->extKey());
+        $this->assertNull($unknown->extKey());
     }
 }

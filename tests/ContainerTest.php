@@ -79,9 +79,9 @@ final class ContainerTest extends LibuiTestCase
         $button2 = new Button('Button 2');
         $button3 = new Button('Button 3');
 
-        $box->append($button1)->append($button2)->append($button3);
+        $result = $box->append($button1)->append($button2)->append($button3);
 
-        $this->assertTrue(true, 'Multiple children should be appenable');
+        $this->assertSame($box, $result);
     }
 
     public function testBoxAppendWithStretch(): void
@@ -121,8 +121,7 @@ final class ContainerTest extends LibuiTestCase
     public function testBoxPaddedDefault(): void
     {
         $box = new Box();
-        $padded = $box->padded();
-        $this->assertIsBool($padded);
+        $this->assertFalse($box->padded());
     }
 
     public function testBoxSetPaddedTrue(): void
@@ -200,11 +199,9 @@ final class ContainerTest extends LibuiTestCase
         $button2 = new Button('Button 2');
         $label = new Label('Label');
 
-        $grid->append($button1, 0, 0, 1, 1, 0, Align::Fill, 0, Align::Fill);
-        $grid->append($button2, 1, 0, 1, 1, 0, Align::Fill, 0, Align::Fill);
-        $grid->append($label, 0, 1, 2, 1, 0, Align::Fill, 0, Align::Fill);
-
-        $this->assertTrue(true, 'Multiple controls should be appenable to grid');
+        $this->assertSame($grid, $grid->append($button1, 0, 0, 1, 1, 0, Align::Fill, 0, Align::Fill));
+        $this->assertSame($grid, $grid->append($button2, 1, 0, 1, 1, 0, Align::Fill, 0, Align::Fill));
+        $this->assertSame($grid, $grid->append($label, 0, 1, 2, 1, 0, Align::Fill, 0, Align::Fill));
     }
 
     public function testGridInsertAtWithExistingControl(): void
@@ -242,11 +239,9 @@ final class ContainerTest extends LibuiTestCase
         $grid->append($button1, 0, 0, 1, 1, 0, Align::Fill, 0, Align::Fill);
 
         // Use At enum constants
-        $grid->insertAt($button2, $button1, At::Leading, 1, 1, 0, Align::Fill, 0, Align::Fill);
-        $grid->insertAt($button3, $button1, At::Trailing, 1, 1, 0, Align::Fill, 0, Align::Fill);
-        $grid->insertAt($button4, $button1, At::Top, 1, 1, 0, Align::Fill, 0, Align::Fill);
-
-        $this->assertTrue(true, 'InsertAt with different positions should work');
+        $this->assertSame($grid, $grid->insertAt($button2, $button1, At::Leading, 1, 1, 0, Align::Fill, 0, Align::Fill));
+        $this->assertSame($grid, $grid->insertAt($button3, $button1, At::Trailing, 1, 1, 0, Align::Fill, 0, Align::Fill));
+        $this->assertSame($grid, $grid->insertAt($button4, $button1, At::Top, 1, 1, 0, Align::Fill, 0, Align::Fill));
     }
 
     // ========================================================================
@@ -408,14 +403,12 @@ final class ContainerTest extends LibuiTestCase
         $button = new Button('Button');
         $tab->append('Tab', $button);
 
-        $margined = $tab->margined(0);
-        $this->assertIsBool($margined);
+        $this->assertFalse($tab->margined(0));
 
         $result = $tab->setMargined(0, true);
         $this->assertSame($tab, $result);
 
-        $marginedAfter = $tab->margined(0);
-        $this->assertTrue($marginedAfter);
+        $this->assertTrue($tab->margined(0));
     }
 
     // ========================================================================
@@ -428,10 +421,8 @@ final class ContainerTest extends LibuiTestCase
         $innerBox = new Box();
         $button = new Button('Button');
 
-        $innerBox->append($button);
-        $outerBox->append($innerBox);
-
-        $this->assertTrue(true, 'Box can contain another Box');
+        $this->assertSame($innerBox, $innerBox->append($button));
+        $this->assertSame($outerBox, $outerBox->append($innerBox));
     }
 
     public function testTabInBox(): void
@@ -440,10 +431,9 @@ final class ContainerTest extends LibuiTestCase
         $tab = new Tab();
         $button = new Button('Button');
 
-        $tab->append('Tab', $button);
-        $box->append($tab);
-
-        $this->assertTrue(true, 'Box can contain Tab');
+        $this->assertSame($tab, $tab->append('Tab', $button));
+        $this->assertSame($box, $box->append($tab));
+        $this->assertSame(1, $tab->numPages());
     }
 
     public function testFormInBox(): void
@@ -452,10 +442,9 @@ final class ContainerTest extends LibuiTestCase
         $form = new Form();
         $entry = new Entry();
 
-        $form->append('Field:', $entry, 0);
-        $box->append($form);
-
-        $this->assertTrue(true, 'Box can contain Form');
+        $this->assertSame($form, $form->append('Field:', $entry, 0));
+        $this->assertSame($box, $box->append($form));
+        $this->assertSame(1, $form->numChildren());
     }
 
     public function testGridInBox(): void
@@ -464,10 +453,8 @@ final class ContainerTest extends LibuiTestCase
         $grid = new Grid();
         $button = new Button('Button');
 
-        $grid->append($button, 0, 0, 1, 1, 0, Align::Fill, 0, Align::Fill);
-        $box->append($grid);
-
-        $this->assertTrue(true, 'Box can contain Grid');
+        $this->assertSame($grid, $grid->append($button, 0, 0, 1, 1, 0, Align::Fill, 0, Align::Fill));
+        $this->assertSame($box, $box->append($grid));
     }
 
     public function testComplexNestedLayout(): void
@@ -494,9 +481,9 @@ final class ContainerTest extends LibuiTestCase
         $tab->append('Form Tab', $form1);
         $tab->append('Grid Tab', $grid);
 
-        $mainBox->append($tab);
-
-        $this->assertTrue(true, 'Complex nested layout should work');
+        $this->assertSame($mainBox, $mainBox->append($tab));
+        $this->assertSame(2, $tab->numPages());
+        $this->assertSame(2, $form1->numChildren());
     }
 
     // ========================================================================
@@ -508,7 +495,7 @@ final class ContainerTest extends LibuiTestCase
         $box = new Box();
 
         // Default
-        $this->assertIsBool($box->padded());
+        $this->assertFalse($box->padded());
 
         // Set to true
         $box->setPadded(true);
@@ -523,7 +510,7 @@ final class ContainerTest extends LibuiTestCase
     {
         $grid = new Grid();
 
-        $this->assertIsBool($grid->padded());
+        $this->assertFalse($grid->padded());
 
         $grid->setPadded(true);
         $this->assertTrue($grid->padded());
@@ -536,7 +523,7 @@ final class ContainerTest extends LibuiTestCase
     {
         $form = new Form();
 
-        $this->assertIsBool($form->padded());
+        $this->assertFalse($form->padded());
 
         $form->setPadded(true);
         $this->assertTrue($form->padded());
@@ -553,7 +540,7 @@ final class ContainerTest extends LibuiTestCase
     {
         $box = new Box();
 
-        $box
+        $result = $box
             ->append(new Button('Button'))
             ->append(new Label('Label'))
             ->append(new Entry())
@@ -564,7 +551,7 @@ final class ContainerTest extends LibuiTestCase
             ->append(new RadioButtons())
             ->append(new Combobox());
 
-        $this->assertTrue(true, 'Box can contain various widget types');
+        $this->assertSame($box, $result);
     }
 
     public function testFormWithVariousChildTypes(): void

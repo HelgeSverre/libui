@@ -28,7 +28,7 @@ The catch with raw FFI is ergonomics: you would be writing
 `$ffi->uiButtonSetText($handle, 'Save')` everywhere, juggling `\FFI\CData`
 pointers, freeing C strings by hand, and keeping callbacks alive yourself. The
 goal of this library is to make `(new Button('Save'))->onClicked(...)` work
-without giving up on the 299 raw functions underneath.
+without giving up on the full raw C API underneath.
 
 ---
 
@@ -47,26 +47,29 @@ third_party/libui-ng/ui.h
         ▼
   ┌─────────────────────────────────────────────────────────────────────┐
   │ TIER 0 — cleaned FFI header (generated, committed)                  │
-  │   src/Native/libui.gen.h     all 299 functions callable via FFI     │
+  │   src/Native/libui.gen.h     all libui functions callable via FFI   │
   ├─────────────────────────────────────────────────────────────────────┤
   │ TIER 1 — typed OO layer (generated, committed)                      │
-  │   src/Generated/<Widget>.php   23 widget classes                    │
-  │   src/Generated/Enum/*.php     19 backed enums                      │
+  │   src/Generated/<Widget>.php   typed widget classes                 │
+  │   src/Generated/Enum/*.php     backed enums                         │
   │   src/Generated/Flags/*.php    bit-flag const classes (uiModifiers) │
   │   src/Generated/Ui.php         dialog/free-function facade          │
   ├─────────────────────────────────────────────────────────────────────┤
   │ TIER 2 — hand-written runtime + hard subsystems (never regenerated) │
-  │   src/Ffi.php  src/Control.php           singleton FFI, base class  │
-  │   src/Area.php src/AreaDelegate.php      custom-draw surface        │
-  │   src/Draw/**                            Path/Brush/Stroke/Context  │
-  │   src/Text/**                            attributed strings + layout│
-  │   src/Table.php src/TableModel*.php      data-grid model adapter    │
-  │   src/<Widget>.php                       hand-editable sugar stubs  │
+  │   src/Ffi.php  src/Control.php src/Lifecycle.php  runtime/ownership │
+  │   src/App.php  src/Loop.php src/Build.php         lifecycle/layout  │
+  │   src/Color.php src/Image.php src/Dialogs.php     value/helpers     │
+  │   src/Area.php src/AreaDelegate.php               custom-draw       │
+  │   src/Draw/**                                     Path/Brush/Context│
+  │   src/Text/**                                     rich text + layout│
+  │   src/Table.php src/TableModel*.php               data-grid adapter │
+  │   src/Testing/** src/Utils/**                     test/util helpers │
+  │   src/<Widget>.php                                hand-editable     │
   └─────────────────────────────────────────────────────────────────────┘
 ```
 
 - **Tier 0** (`src/Native/libui.gen.h`) is a version of `ui.h` that PHP's
-  `FFI::cdef()` accepts. Once bound, **all 299 functions are callable**, even the
+  `FFI::cdef()` accepts. Once bound, **every libui function is callable**, even the
   ones that never get a sugar wrapper — they are always reachable as
   `Ffi::get()->uiSomething(...)`.
 
@@ -105,18 +108,20 @@ massaged into something it will parse. This is pure PHP — no `cpp` dependency:
 3. **Remove comments** (block then line). The human-readable summaries are
    harvested from the *raw* header before this happens (see §3.5).
 4. **Give `struct tm` a concrete layout.** `ui.h` forward-declares it for
-   `uiDateTimePicker`; we inject the 9 standard `int` fields. This is pointer-safe
-   because libui only ever passes it by pointer and touches those fields.
+   `uiDateTimePicker`; the portable header injects the 9 standard `int` fields
+   (Windows CRT layout), and `Ffi::get()` appends POSIX's `long tm_gmtoff; const
+   char *tm_zone;` at load time on non-Windows platforms so native getters never
+   overflow FFI-owned memory.
 5. **Drop preprocessor lines** (`#include`, `#ifdef`, `#pragma`), the C++
    `extern "C" {` guard and its lone closing `}`. The only includes are
    `<stddef.h>`/`<stdint.h>`, whose types (`size_t`, `uintN_t`) FFI already knows.
 
-The 26 `#define uiX(this) ((uiX*)(this))` cast macros are also dropped — they are
+The `#define uiX(this) ((uiX*)(this))` cast macros are also dropped — they are
 call-site-only and no declaration references them. But they are not thrown away:
 they are the **authoritative widget list** (see §3.3).
 
 The result is written to `src/Native/libui.gen.h`. Proving that `FFI::cdef()`
-accepts this header over all 299 functions, the enums, the function-pointers in
+accepts this header over every libui function, the enums, the function-pointers in
 structs (`uiControl`, `uiAreaHandler`, `uiTableModelHandler`), and the injected
 `struct tm` is the project's pivotal de-risking gate — see `composer gate`
 (the PHPUnit `@group gate`, `tests/HeaderGateTest.php`).
@@ -125,7 +130,7 @@ structs (`uiControl`, `uiAreaHandler`, `uiTableModelHandler`), and the injected
 
 - `parseFunctions()` collapses struct/enum bodies to `{}`, splits the header on
   `;`, and matches each function prototype into `{name, ret, params}`. Splitting
-  on `;` first is important: ~30 declarations span multiple physical lines
+  on `;` first is important: many declarations span multiple physical lines
   (e.g. `uiWindowOnClosing`), and a line-by-line parser would break them.
 - `parseParams()` splits a parameter list on **top-level** commas only, tracking
   paren depth so the inner commas of a function-pointer parameter
@@ -136,7 +141,7 @@ structs (`uiControl`, `uiAreaHandler`, `uiTableModelHandler`), and the injected
 
 ### 3.3 Grouping by type (longest-prefix match)
 
-The 26 cast-macro names from `ui.h` are the canonical widget list, sorted
+The cast-macro names from `ui.h` are the canonical widget list, sorted
 **longest-first**. Each function is assigned to the widget whose name is the
 **longest prefix** of the function name (with the next char upper-case). Longest-
 first matters: `uiEditableComboboxText` must bind to `EditableCombobox`, not
@@ -179,7 +184,7 @@ function/enum. It handles both libui's doxygen `/** … */` blocks and older `//
 line-comment runs, sanitises the text (collapses whitespace, caps length, and
 neutralises any `*/` so a summary can't close the docblock early), and folds it
 into the emitted method's docblock. Symbols with no usable comment fall back to a
-bare `/** @see uiX */`. This is what gives `Generated\Button::setText()` the
+bare `/** libui: uiX */`. This is what gives `Generated\Button::setText()` the
 docblock "Sets the button label text."
 
 ---
@@ -251,13 +256,15 @@ mid-loop — the single most common failure mode.
 
 The fix is to keep the closure alive for as long as C might call it:
 
-- Widget events use `Control::keep($cb)`, a **static** store on `Control`. Static
-  on purpose: even if the owning widget object is GC'd, the live native trampoline
-  survives.
+- Widget events use `Control::keep($cb)`, a **static** store on `Control`
+  cleared on `Ffi::uninit()`. Static on purpose: even if the owning widget
+  object is GC'd during the session, the live native trampoline survives until
+  lifecycle shutdown.
 - Event-loop helpers (`Ffi::queueMain`, `Ffi::timer`, `Ffi::onShouldQuit`) retain
-  their closures in `Ffi::$retained` for the process lifetime.
-- The drawing and table adapters keep their vtable closures on the owning object
-  (`Area`, `TableModel`).
+  their closures in `Ffi::$retained` until `Ffi::uninit()`.
+- The drawing and table adapters keep their vtable closures alive (`Area` via
+  `Control::keep()` plus its retained `uiAreaHandler` struct; `TableModel` on
+  the model object itself).
 
 ### 5.3 Structs are passed by pointer — keep the `CData` alive
 
@@ -297,7 +304,7 @@ and returns a safe fallback instead of throwing.
 
 - `src/Native/libui.gen.h`
 - `src/Generated/**` — widget classes, enums, flags, the `Ui` facade, and
-  `FfiFunctions.php` (the `@method` contract for all 299 functions)
+  `FfiFunctions.php` (the `@method` contract for all bound libui functions)
 - `stubs/FFI.php` — the PHPStan stub for the dynamic `\FFI` methods; rewritten on
   every regen even though it lives outside `src/Generated/`
 

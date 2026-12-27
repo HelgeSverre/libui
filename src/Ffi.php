@@ -6,7 +6,7 @@ namespace Libui;
 
 /**
  * The single FFI handle bound to libui-ng, plus library lifecycle and the
- * low-level marshalling helpers the generated classes and the drawing adapter
+ * low-level marshaling helpers the generated classes and the drawing adapter
  * rely on.
  *
  * Dynamic libui functions are documented on {@see \Libui\Generated\FfiFunctions}
@@ -71,45 +71,40 @@ final class Ffi
         }
 
         $root = self::root();
-        $arch = strtolower(php_uname('m'));
-        $isArm = str_contains($arch, 'aarch64') || str_contains($arch, 'arm');
+        [$expectedRelative, $legacyRelative] = self::relativeLibCandidates(\PHP_OS_FAMILY, php_uname('m'));
 
-        $candidates = match (\PHP_OS_FAMILY) {
-            'Darwin' => [
-                $root . '/lib/darwin/libui.dylib', // universal: arm64 + x86_64
-                $root . '/lib/libui.dylib',
-            ],
-            'Windows' => [
-                $root . '/lib/windows-x86_64/libui.dll',
-                $root . '/lib/libui.dll',
-            ],
-            default => $isArm
-                ? [$root . '/lib/linux-aarch64/libui.so', $root . '/lib/libui.so']
-                : [$root . '/lib/linux-x86_64/libui.so', $root . '/lib/libui.so'],
-        };
-
-        foreach ($candidates as $path) {
+        foreach ([$root . '/' . $expectedRelative, $root . '/' . $legacyRelative] as $path) {
             if (is_file($path)) {
                 return $path;
             }
         }
 
-        // Provide helpful guidance on how to obtain the library
-        $platform = match (\PHP_OS_FAMILY) {
-            'Darwin' => 'macOS (universal)',
-            'Windows' => 'Windows x86_64',
-            default => $isArm ? 'Linux ARM64' : 'Linux x86_64',
-        };
+        throw new \RuntimeException(self::missingLibMessage($expectedRelative));
+    }
 
-        throw new \RuntimeException(
+    /** @return array{string, string} [primary relative path, legacy relative path] */
+    private static function relativeLibCandidates(string $osFamily, string $arch): array
+    {
+        $isArm = str_contains(strtolower($arch), 'aarch64') || str_contains(strtolower($arch), 'arm');
+
+        return match ($osFamily) {
+            'Darwin' => ['lib/darwin/libui.dylib', 'lib/libui.dylib'], // universal: arm64 + x86_64
+            'Windows' => ['lib/windows-x86_64/libui.dll', 'lib/libui.dll'],
+            default => $isArm
+                ? ['lib/linux-aarch64/libui.so', 'lib/libui.so']
+                : ['lib/linux-x86_64/libui.so', 'lib/libui.so'],
+        };
+    }
+
+    private static function missingLibMessage(string $expectedRelative): string
+    {
+        return (
             "libui shared library not found.\n\n"
-            . "Expected: lib/{$platform}/libui."
-            . (\PHP_OS_FAMILY === 'Darwin' ? 'dylib' : (\PHP_OS_FAMILY === 'Windows' ? 'dll' : 'so'))
-            . "\n\n"
+            . "Expected: {$expectedRelative}\n\n"
             . "Options:\n"
             . "  1. Build from source: composer build-lib\n"
             . "  2. Override path: LIBUI_LIB=/path/to/libui.so composer test\n"
-            . '  3. Install prebuilt: see README.md Platform support section',
+            . '  3. Install prebuilt: see README.md Platform support section'
         );
     }
 
@@ -212,6 +207,16 @@ final class Ffi
     }
 
     /**
+     * Checks whether the native main event loop is currently running.
+     *
+     * @return bool True while inside Ffi::main() (including Loop::run(), Window::run(), and App::run())
+     */
+    public static function isMainRunning(): bool
+    {
+        return self::$mainRunning;
+    }
+
+    /**
      * Runs the libui event loop.
      *
      * This blocks until Ffi::quit() is called or all windows are closed.
@@ -275,6 +280,7 @@ final class Ffi
         // so closed sessions do not keep application closures alive.
         self::$retained = [];
         Control::clearRetainedCallbacks();
+        Loop::reset();
     }
 
     /**
@@ -394,15 +400,20 @@ final class Ffi
      * Copies a borrowed C string into PHP without freeing it.
      *
      * Use this for C functions that return a const char * or a pointer to static/stack
-     * memory that libui does NOT own. The string is copied but the C memory is not freed.
+     * memory that libui does NOT own. PHP FFI auto-marshals `const char *` returns directly
+     * to `string|null`, while `char[]` / `char *` CData pointers are copied via `\FFI::string()`.
      *
-     * @param \FFI\CData|null $ptr Pointer to the C string, or null
+     * @param \FFI\CData|string|null $ptr Pointer to the C string, an already-marshaled string, or null
      * @return string The copied string content, or empty string if $ptr is null
      *
      * @see Ffi::ownedString() for strings that should be freed
      */
-    public static function borrowedString(?\FFI\CData $ptr): string
+    public static function borrowedString(\FFI\CData|string|null $ptr): string
     {
-        return $ptr === null ? '' : \FFI::string($ptr);
+        if ($ptr === null) {
+            return '';
+        }
+
+        return \is_string($ptr) ? $ptr : \FFI::string($ptr);
     }
 }

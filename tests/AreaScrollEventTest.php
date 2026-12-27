@@ -6,6 +6,7 @@ namespace Libui\Tests;
 
 use Libui\Draw\Params\AreaScrollEvent;
 use Libui\Ffi;
+use Libui\Generated\Flags\Modifiers;
 
 /**
  * uiAreaMouseScrollEvent marshalling. Also pins that the new MouseScrolled
@@ -43,5 +44,20 @@ final class AreaScrollEventTest extends LibuiTestCase
         $handler->MouseScrolled = null;
 
         $this->assertNull($handler->MouseScrolled);
+    }
+
+    public function testClassIsReadonly(): void
+    {
+        $this->assertTrue(new \ReflectionClass(AreaScrollEvent::class)->isReadOnly());
+    }
+
+    public function testHasModifierChecksBitmask(): void
+    {
+        $event = new AreaScrollEvent(10.0, 20.0, 640.0, 480.0, 0.0, 1.0, Modifiers::Alt | Modifiers::Super);
+
+        $this->assertTrue($event->hasModifier(Modifiers::Alt));
+        $this->assertTrue($event->hasModifier(Modifiers::Super));
+        $this->assertFalse($event->hasModifier(Modifiers::Ctrl));
+        $this->assertFalse($event->hasModifier(Modifiers::Shift));
     }
 }

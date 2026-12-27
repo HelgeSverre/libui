@@ -303,6 +303,12 @@ final class NativeResourceRobustnessTest extends TestCase
         } catch (\LogicException) {
             $this->addToAssertionCount(1);
         }
+        try {
+            \Libui\Text\FontDescriptor::systemDefault();
+            $this->fail('Uninitialized systemDefault font load accepted');
+        } catch (\LogicException) {
+            $this->addToAssertionCount(1);
+        }
         $this->expectException(\LogicException::class);
         Ffi::main();
     }

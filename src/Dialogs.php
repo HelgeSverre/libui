@@ -41,19 +41,19 @@ final class Dialogs
         Ffi::get()->uiMsgBoxError($this->parent->handle(), $title, $description);
     }
 
-    /** @return string|null Selected path, or null if cancelled. */
+    /** @return string|null Selected path, or null if canceled. */
     public function openFile(): ?string
     {
         return $this->nullIfEmpty(Ffi::ownedString(Ffi::get()->uiOpenFile($this->parent->handle())));
     }
 
-    /** @return string|null Selected folder, or null if cancelled. */
+    /** @return string|null Selected folder, or null if canceled. */
     public function openFolder(): ?string
     {
         return $this->nullIfEmpty(Ffi::ownedString(Ffi::get()->uiOpenFolder($this->parent->handle())));
     }
 
-    /** @return string|null Chosen save path, or null if cancelled. */
+    /** @return string|null Chosen save path, or null if canceled. */
     public function saveFile(): ?string
     {
         return $this->nullIfEmpty(Ffi::ownedString(Ffi::get()->uiSaveFile($this->parent->handle())));

@@ -50,6 +50,41 @@ final class FontDescriptor
         $this->familyBuffer = $buffer;
     }
 
+    /** Deep-copy the underlying uiFontDescriptor and its family C buffer so clones do not alias CData. */
+    public function __clone(): void
+    {
+        $family = $this->family();
+        $size = $this->size();
+        $weight = $this->weight();
+        $italic = $this->italic();
+        $stretch = $this->stretch();
+
+        $this->descriptor = Ffi::get()->new('uiFontDescriptor');
+        $this->setFamily($family);
+        $this->setSize($size);
+        $this->setWeight($weight);
+        $this->setItalic($italic);
+        $this->setStretch($stretch);
+    }
+
+    /**
+     * Load the platform's default UI control font (wrapping uiLoadControlFont).
+     *
+     * Requires libui to be initialized ({@see Ffi::init()}).
+     */
+    public static function systemDefault(): self
+    {
+        Ffi::assertInitialized();
+        $ffi = Ffi::get();
+        $raw = $ffi->new('uiFontDescriptor');
+        $ffi->uiLoadControlFont(\FFI::addr($raw));
+        try {
+            return self::fromCData($raw);
+        } finally {
+            $ffi->uiFreeFontDescriptor(\FFI::addr($raw));
+        }
+    }
+
     public function setFamily(string $family): self
     {
         $ffi = Ffi::get();

@@ -9,6 +9,7 @@ use Libui\Checkbox;
 use Libui\Control;
 use Libui\Entry;
 use Libui\Label;
+use Libui\Testing\Inspect;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -39,7 +40,13 @@ final class ControlTest extends LibuiTestCase
     public function testVisibleReturnsBoolean(): void
     {
         $button = new Button('Test');
-        $this->assertIsBool($button->visible());
+        $this->assertTrue($button->visible());
+
+        $button->hide();
+        $this->assertFalse($button->visible());
+
+        $button->show();
+        $this->assertTrue($button->visible());
     }
 
     public function testEnabledDefaultsToTrueForNewWidgets(): void
@@ -124,9 +131,11 @@ final class ControlTest extends LibuiTestCase
     {
         $button = new Button('Test');
 
-        $button->onClicked(static function (): void {});
+        $registered = Inspect::callbacksRegisteredBy(static function () use ($button): void {
+            $button->onClicked(static function (): void {});
+        });
 
-        $this->assertTrue(true, 'onClicked should bind without error');
+        $this->assertSame(1, $registered);
     }
 
     public function testControlIsAbstractBaseClass(): void
@@ -148,7 +157,7 @@ final class ControlTest extends LibuiTestCase
 
         foreach ($widgets as $widgetClass) {
             $this->assertTrue(
-                is_subclass_of($widgetClass, Control::class),
+                new \ReflectionClass($widgetClass)->isSubclassOf(Control::class),
                 "{$widgetClass} should extend Control",
             );
         }

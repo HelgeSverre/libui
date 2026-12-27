@@ -30,13 +30,12 @@ require __DIR__ . '/../vendor/autoload.php';
 use Libui\Area;
 use Libui\AreaDelegate;
 use Libui\Box;
-use Libui\Draw\Brush;
+use Libui\Color;
 use Libui\Draw\DrawContext;
 use Libui\Draw\Params\AreaDrawParams;
 use Libui\Draw\Params\AreaKeyEvent;
 use Libui\Draw\Params\AreaMouseEvent;
 use Libui\Draw\Params\AreaScrollEvent;
-use Libui\Draw\Path;
 use Libui\Ffi;
 use Libui\Generated\Enum\ExtKey;
 use Libui\Generated\Enum\TextWeight;
@@ -143,7 +142,6 @@ $palette = new class extends AreaDelegate {
     /** Height of the footer hint bar, reserved at the bottom of every view. */
     private const float FOOTER = 34.0;
 
-    public ?Area $area = null;
     public string $query = '';
     public int $selected = 0;
     public bool $dark = true;
@@ -177,46 +175,37 @@ $palette = new class extends AreaDelegate {
     ];
 
     /**
-     * Theme palette as [r,g,b] float triples (selection fill takes an alpha arg).
+     * Theme palette as typed {@see Color} instances.
      *
-     * @return array<string,array{float,float,float}>
+     * @return array<string, Color>
      */
     private function colors(): array
     {
         return (
             $this->dark
                 ? [
-                    'bg' => [0.078, 0.086, 0.114],
-                    'rule' => [0.145, 0.161, 0.200],
-                    'accent' => [0.40, 0.55, 1.0],
-                    'placeholder' => [0.42, 0.46, 0.55],
-                    'query' => [0.92, 0.94, 0.98],
-                    'name' => [0.82, 0.85, 0.91],
-                    'nameSel' => [0.96, 0.97, 1.0],
-                    'category' => [0.46, 0.51, 0.60],
-                    'sel' => [0.36, 0.42, 0.95],
-                    'value' => [0.52, 0.86, 0.62],
+                    'bg' => Color::rgba(0.078, 0.086, 0.114),
+                    'rule' => Color::rgba(0.145, 0.161, 0.200),
+                    'accent' => Color::rgba(0.40, 0.55, 1.0),
+                    'placeholder' => Color::rgba(0.42, 0.46, 0.55),
+                    'query' => Color::rgba(0.92, 0.94, 0.98),
+                    'name' => Color::rgba(0.82, 0.85, 0.91),
+                    'nameSel' => Color::rgba(0.96, 0.97, 1.0),
+                    'category' => Color::rgba(0.46, 0.51, 0.60),
+                    'sel' => Color::rgba(0.36, 0.42, 0.95),
+                    'value' => Color::rgba(0.52, 0.86, 0.62),
                 ] : [
-                    'bg' => [0.96, 0.965, 0.975],
-                    'rule' => [0.84, 0.85, 0.88],
-                    'accent' => [0.18, 0.40, 0.95],
-                    'placeholder' => [0.55, 0.58, 0.64],
-                    'query' => [0.10, 0.12, 0.16],
-                    'name' => [0.18, 0.20, 0.26],
-                    'nameSel' => [0.05, 0.06, 0.10],
-                    'category' => [0.52, 0.55, 0.62],
-                    'sel' => [0.30, 0.42, 0.95],
-                    'value' => [0.10, 0.52, 0.28],
+                    'bg' => Color::rgba(0.96, 0.965, 0.975),
+                    'rule' => Color::rgba(0.84, 0.85, 0.88),
+                    'accent' => Color::rgba(0.18, 0.40, 0.95),
+                    'placeholder' => Color::rgba(0.55, 0.58, 0.64),
+                    'query' => Color::rgba(0.10, 0.12, 0.16),
+                    'name' => Color::rgba(0.18, 0.20, 0.26),
+                    'nameSel' => Color::rgba(0.05, 0.06, 0.10),
+                    'category' => Color::rgba(0.52, 0.55, 0.62),
+                    'sel' => Color::rgba(0.30, 0.42, 0.95),
+                    'value' => Color::rgba(0.10, 0.52, 0.28),
                 ]
-        );
-    }
-
-    /** Fill a rectangle with an [r,g,b] triple at the given alpha. */
-    private function fill(DrawContext $ctx, array $c, float $x, float $y, float $w, float $h, float $a = 1.0): void
-    {
-        $ctx->fillPath(
-            Brush::solid($c[0], $c[1], $c[2], $a),
-            static fn (Path $p) => $p->addRectangle($x, $y, $w, $h),
         );
     }
 
@@ -262,7 +251,7 @@ $palette = new class extends AreaDelegate {
         $h = $p->areaHeight;
         $c = $this->colors();
 
-        $this->fill($ctx, $c['bg'], 0, 0, $w, $h);
+        $ctx->fillRect(0, 0, $w, $h, $c['bg']);
 
         match ($this->mode) {
             'calc' => $this->drawCalc($ctx, $w, $h, $c),
@@ -277,12 +266,12 @@ $palette = new class extends AreaDelegate {
             'result' => 'esc  back',
             default => '↑ ↓  navigate     ↵  run     esc  clear / close',
         };
-        $this->fill($ctx, $c['bg'], 0, $h - self::FOOTER, $w, self::FOOTER);
-        $this->fill($ctx, $c['rule'], 0, $h - self::FOOTER, $w, 1);
+        $ctx->fillRect(0, $h - self::FOOTER, $w, self::FOOTER, $c['bg']);
+        $ctx->fillRect(0, $h - self::FOOTER, $w, 1, $c['rule']);
         $ctx->drawString($hint, new FontDescriptor(FONT, 11.5), $c['category'], 22, $h - 26);
     }
 
-    /** @param array<string,array{float,float,float}> $c */
+    /** @param array<string, Color> $c */
     private function drawPalette(DrawContext $ctx, float $w, float $h, array $c): void
     {
         // search input row
@@ -292,7 +281,7 @@ $palette = new class extends AreaDelegate {
         } else {
             $ctx->drawString($this->query, new FontDescriptor(FONT, 19.0), $c['query'], 58, 22);
         }
-        $this->fill($ctx, $c['rule'], 0, 62, $w, 1);
+        $ctx->fillRect(0, 62, $w, 1, $c['rule']);
 
         $rows = $this->filtered();
         if ($rows === []) {
@@ -310,7 +299,7 @@ $palette = new class extends AreaDelegate {
             $i = $offset + $j;
             $isSel = $i === $this->selected;
             if ($isSel) {
-                $this->fill($ctx, $c['sel'], 8, $y - 4, $w - 16, $rowH - 4, 0.18);
+                $ctx->fillRect(8, $y - 4, $w - 16, $rowH - 4, $c['sel']->withAlpha(0.18));
             }
             $ctx->drawString($cmd[0], new FontDescriptor(FONT, 20.0), $isSel ? $c['nameSel'] : $c['name'], 22, $y + 6);
             $ctx->drawString(
@@ -335,11 +324,11 @@ $palette = new class extends AreaDelegate {
         }
     }
 
-    /** @param array<string,array{float,float,float}> $c */
+    /** @param array<string, Color> $c */
     private function drawResult(DrawContext $ctx, float $w, float $h, array $c): void
     {
         $ctx->drawString($this->resultTitle, new FontDescriptor(FONT, 22.0, TextWeight::Bold), $c['nameSel'], 22, 22);
-        $this->fill($ctx, $c['rule'], 0, 62, $w, 1);
+        $ctx->fillRect(0, 62, $w, 1, $c['rule']);
 
         $y = 84.0;
         foreach ($this->resultLines as $line) {
@@ -349,16 +338,16 @@ $palette = new class extends AreaDelegate {
 
         if ($this->resultValue !== null) {
             $y += 8.0;
-            $this->fill($ctx, $c['sel'], 18, $y - 6, $w - 36, 44, 0.14);
+            $ctx->fillRect(18, $y - 6, $w - 36, 44, $c['sel']->withAlpha(0.14));
             $ctx->drawString($this->resultValue, new FontDescriptor(FONT, 20.0, TextWeight::Bold), $c['value'], 30, $y + 4);
         }
     }
 
-    /** @param array<string,array{float,float,float}> $c */
+    /** @param array<string, Color> $c */
     private function drawCalc(DrawContext $ctx, float $w, float $h, array $c): void
     {
         $ctx->drawString('🧮  Calculator', new FontDescriptor(FONT, 20.0, TextWeight::Bold), $c['nameSel'], 22, 20);
-        $this->fill($ctx, $c['rule'], 0, 62, $w, 1);
+        $ctx->fillRect(0, 62, $w, 1, $c['rule']);
 
         $expr = $this->calcExpr === '' ? '0' : $this->calcExpr;
         $ctx->drawString($expr, new FontDescriptor(FONT, 34.0), $c['query'], 30, 92);
@@ -378,7 +367,7 @@ $palette = new class extends AreaDelegate {
         // dragging does not start a move. Reserve the search header as a drag
         // handle and leave the command rows available for normal clicks.
         if ($e->down === 1 && $e->y < 64) {
-            $this->area?->beginUserWindowMove();
+            $this->area()?->beginUserWindowMove();
             return;
         }
 
@@ -393,7 +382,7 @@ $palette = new class extends AreaDelegate {
         }
         $this->selected = $idx;
         $this->run($cmd[1]);
-        $this->area?->queueRedrawAll();
+        $this->redraw();
     }
 
     public function scroll(AreaScrollEvent $e): void
@@ -413,7 +402,7 @@ $palette = new class extends AreaDelegate {
         }
         $this->scrollAccum -= $step;
         $this->selected = max(0, min($count - 1, $this->selected + $step));
-        $this->area?->queueRedrawAll();
+        $this->redraw();
     }
 
     public function key(AreaKeyEvent $e): bool
@@ -433,7 +422,7 @@ $palette = new class extends AreaDelegate {
     {
         if ($e->extKey === ExtKey::Escape->value || $e->key === 27 || $e->key === 10 || $e->key === 13) {
             $this->mode = 'palette';
-            $this->area?->queueRedrawAll();
+            $this->redraw();
         }
         return true;
     }
@@ -442,18 +431,18 @@ $palette = new class extends AreaDelegate {
     {
         if ($e->extKey === ExtKey::Escape->value || $e->key === 27) {
             $this->mode = 'palette';
-            $this->area?->queueRedrawAll();
+            $this->redraw();
             return true;
         }
         if ($e->key === 8 || $e->key === 127) { // backspace
             $this->calcExpr = substr($this->calcExpr, 0, -1);
-            $this->area?->queueRedrawAll();
+            $this->redraw();
             return true;
         }
         $k = $e->key;
         if ($k >= 32 && $k < 127 && str_contains('0123456789.+-*/() ', chr($k))) {
             $this->calcExpr .= chr($k);
-            $this->area?->queueRedrawAll();
+            $this->redraw();
         }
         return true;
     }
@@ -465,7 +454,7 @@ $palette = new class extends AreaDelegate {
             if ($this->query !== '') {
                 $this->query = '';
                 $this->selected = 0;
-                $this->area?->queueRedrawAll();
+                $this->redraw();
             } else {
                 Ffi::quit();
             }
@@ -475,12 +464,12 @@ $palette = new class extends AreaDelegate {
         $count = count($this->filtered());
         if ($e->extKey === ExtKey::Down->value) {
             $this->selected = $count > 0 ? ($this->selected + 1) % $count : 0;
-            $this->area?->queueRedrawAll();
+            $this->redraw();
             return true;
         }
         if ($e->extKey === ExtKey::Up->value) {
             $this->selected = $count > 0 ? ($this->selected - 1 + $count) % $count : 0;
-            $this->area?->queueRedrawAll();
+            $this->redraw();
             return true;
         }
 
@@ -489,20 +478,20 @@ $palette = new class extends AreaDelegate {
             $sel = $this->filtered()[$this->selected] ?? null;
             if ($sel !== null) {
                 $this->run($sel[1]);
-                $this->area?->queueRedrawAll();
+                $this->redraw();
             }
             return true;
         }
         if ($k === 8 || $k === 127) { // backspace
             $this->query = substr($this->query, 0, -1);
             $this->selected = 0;
-            $this->area?->queueRedrawAll();
+            $this->redraw();
             return true;
         }
         if ($k >= 32 && $k < 127) {
             $this->query .= chr($k);
             $this->selected = 0;
-            $this->area?->queueRedrawAll();
+            $this->redraw();
             return true;
         }
 
@@ -629,7 +618,6 @@ $palette = new class extends AreaDelegate {
 Ffi::init();
 
 $area = new Area($palette);
-$palette->area = $area;
 
 // Custom chrome: a borderless, rounded, shadowed window you can drag by its header
 // and resize by its edges. The list reflows to whatever height you drag it to.

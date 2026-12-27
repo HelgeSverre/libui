@@ -16,6 +16,19 @@ use PHPUnit\Framework\TestCase;
  */
 final class ClipboardTest extends TestCase
 {
+    public function testWindowsPasteCommandUsesRawFlag(): void
+    {
+        $method = new \ReflectionMethod(Clipboard::class, 'commands');
+
+        $this->assertSame(
+            ['powershell -NoProfile -Command Get-Clipboard -Raw'],
+            $method->invoke(null, false, 'Windows'),
+        );
+        $this->assertSame(['clip'], $method->invoke(null, true, 'Windows'));
+        $this->assertSame(['pbpaste'], $method->invoke(null, false, 'Darwin'));
+        $this->assertSame(['pbcopy'], $method->invoke(null, true, 'Darwin'));
+    }
+
     public function testCopyPasteRoundTrip(): void
     {
         if (\PHP_OS_FAMILY !== 'Darwin') {

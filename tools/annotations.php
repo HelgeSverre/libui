@@ -53,6 +53,8 @@ return [
         'uiWindowSetResizeable',
         'uiWindowShadow',
         'uiWindowSetShadow',
+        'uiWindowKeepAbove',
+        'uiWindowSetKeepAbove',
         'uiBoxPadded',
         'uiBoxSetPadded',
         'uiCheckboxChecked',

@@ -21,6 +21,7 @@ use Libui\Box;
 use Libui\Ffi;
 use Libui\Label;
 use Libui\Menu;
+use Libui\MenuItem;
 use Libui\Window;
 
 Ffi::init();
@@ -62,17 +63,17 @@ $window->setChild($box);
 
 $dialogs = $window->dialogs();
 
-$open->onClick(function (\Libui\MenuItem $item) use ($dialogs) {
+$open->onClick(function (MenuItem $item) use ($dialogs): void {
     $path = $dialogs->openFile();
     if ($path !== null) {
         $dialogs->msgBox('You picked', $path);
     }
 });
 
-$about->onClick(fn (\Libui\MenuItem $item) => $dialogs->msgBox('About', 'PHP libui menu demo'));
+$about->onClick(fn (MenuItem $item) => $dialogs->msgBox('About', 'PHP libui menu demo'));
 
 foreach (['Cut' => $cut, 'Copy' => $copy, 'Paste' => $paste] as $name => $entry) {
-    $entry->onClicked(function ($item, $win) use ($name) {
+    $entry->onClick(function (MenuItem $item) use ($name): void {
         // wire your edit actions here
     });
 }

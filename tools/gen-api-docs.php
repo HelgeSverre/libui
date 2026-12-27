@@ -16,6 +16,19 @@ const ROOT = __DIR__ . '/..';
 
 const SRC = ROOT . '/src';
 
+/** Convert a Markdown heading to its GitHub-compatible anchor slug. */
+function githubAnchor(string $heading): string
+{
+    $stripped = preg_replace('/[^a-z0-9 -]+/i', '', strtolower(trim($heading))) ?? strtolower(trim($heading));
+    return str_replace(' ', '-', $stripped);
+}
+
+/** Whether a docblock marks a symbol as internal. */
+function isInternal(string|false $doc): bool
+{
+    return $doc !== false && preg_match('/@internal\b/', $doc) === 1;
+}
+
 /** Map a src/ file path to its fully-qualified class name. */
 function fqcnFromPath(string $path): string
 {
@@ -124,9 +137,11 @@ $groups = [
     'Tables' => [],
     'Drawing' => [],
     'Text' => [],
-    'Async & utilities' => [],
     'Dialogs' => [],
-    'Enums' => [],
+    'Utilities' => [],
+    'Testing' => [],
+    'Exceptions' => [],
+    'Enums & flags' => [],
 ];
 
 $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(SRC, FilesystemIterator::SKIP_DOTS));
@@ -161,14 +176,16 @@ ksort($classes);
 foreach ($classes as $fqcn) {
     $short = new ReflectionClass($fqcn)->getShortName();
     $group = match (true) {
-        in_array($short, ['App', 'Window', 'Ffi', 'Loop', 'Control'], true) => 'Application & lifecycle',
-        in_array($short, ['Box', 'Grid', 'Form', 'Tab', 'Group'], true) => 'Containers & layout',
-        in_array($short, ['Table', 'TableModel', 'TableModelDelegate'], true) => 'Tables',
-        str_starts_with($fqcn, 'Libui\\Draw\\') || $short === 'Area' || $short === 'AreaDelegate' => 'Drawing',
+        in_array($short, ['App', 'Window', 'Ffi', 'Loop', 'Control', 'Lifecycle'], true) => 'Application & lifecycle',
+        in_array($short, ['Box', 'Grid', 'Form', 'Tab', 'Group', 'Build'], true) => 'Containers & layout',
+        in_array($short, ['Table', 'TableModel', 'TableModelDelegate', 'ArrayTableModelDelegate'], true) => 'Tables',
+        str_starts_with($fqcn, 'Libui\\Draw\\') || in_array($short, ['Area', 'AreaDelegate', 'Color'], true) => 'Drawing',
         str_starts_with($fqcn, 'Libui\\Text\\') => 'Text',
-        str_starts_with($fqcn, 'Libui\\Generated\\Enum\\') || str_starts_with($fqcn, 'Libui\\Generated\\Flags\\') => 'Enums',
-        str_starts_with($fqcn, 'Libui\\Utils\\') || $short === 'Image' => 'Async & utilities',
-        $short === 'Ui' => 'Dialogs',
+        in_array($short, ['Dialogs', 'Ui'], true) => 'Dialogs',
+        str_starts_with($fqcn, 'Libui\\Utils\\') || $short === 'Image' => 'Utilities',
+        str_starts_with($fqcn, 'Libui\\Testing\\') => 'Testing',
+        str_starts_with($fqcn, 'Libui\\Exception\\') => 'Exceptions',
+        str_starts_with($fqcn, 'Libui\\Generated\\Enum\\') || str_starts_with($fqcn, 'Libui\\Generated\\Flags\\') => 'Enums & flags',
         default => 'Widgets',
     };
     $groups[$group][] = $fqcn;
@@ -189,12 +206,12 @@ foreach ($groups as $label => $fqcns) {
     if ($fqcns === []) {
         continue;
     }
-    $anchor = strtolower(preg_replace('#[^a-z0-9]+#i', '-', $label) ?? $label);
+    $anchor = githubAnchor($label);
     $out[] = "- [{$label}](#{$anchor})";
 }
 $out[] = '';
 
-$enumGroup = 'Enums';
+$enumGroup = 'Enums & flags';
 foreach ($groups as $label => $fqcns) {
     if ($fqcns === []) {
         continue;
@@ -204,16 +221,20 @@ foreach ($groups as $label => $fqcns) {
     $out[] = '';
 
     if ($label === $enumGroup) {
-        // Compact rendering for enums: name + cases.
+        // Compact rendering for enums and bit-flag classes: name + cases/constants.
         foreach ($fqcns as $fqcn) {
             $rc = new ReflectionClass($fqcn);
-            $cases = [];
             if ($rc->isEnum()) {
+                $cases = [];
                 foreach (new ReflectionEnum($fqcn)->getCases() as $case) {
                     $cases[] = $case->getName();
                 }
+                $out[] = '- **`' . $rc->getShortName() . '`** — ' . implode(', ', $cases);
+            } else {
+                $consts = array_keys($rc->getConstants(ReflectionClassConstant::IS_PUBLIC));
+                $detail = $consts === [] ? 'flags/constants' : 'flags: ' . implode(', ', $consts) . ' (`has(int $mask, int $flag): bool`)';
+                $out[] = '- **`' . $rc->getShortName() . '`** — ' . $detail;
             }
-            $out[] = '- **`' . $rc->getShortName() . '`** — ' . ($cases === [] ? 'flags/constants' : implode(', ', $cases));
         }
         $out[] = '';
         continue;
@@ -226,9 +247,11 @@ foreach ($groups as $label => $fqcns) {
         $parent = $rc->getParentClass();
         // A Libui\Generated\ parent is implementation detail (its methods are folded
         // in below); only surface a meaningful, non-generated parent like Control.
-        $parentNote = $parent && ! str_starts_with($parent->getName(), 'Libui\\Generated\\')
-            ? ' — extends `' . $parent->getShortName() . '`'
-            : '';
+        $parentNote = match (true) {
+            $parent !== false && ! str_starts_with($parent->getName(), 'Libui\\Generated\\') => ' — extends `' . $parent->getShortName() . '`',
+            $rc->isInterface() => ' — interface',
+            default => '',
+        };
         $out[] = '`' . $fqcn . '`' . $parentNote;
         $out[] = '';
         $classSummary = summary($rc->getDocComment());
@@ -238,13 +261,16 @@ foreach ($groups as $label => $fqcns) {
         }
 
         // Document methods declared on this class or on its generated parent
-        // (Libui\Generated\X), but not the shared Control verbs — those live once
-        // under Control. This folds the generated API into the public subclass.
+        // (Libui\Generated\X), excluding internal helpers and the shared Control
+        // verbs on subclasses (those live once under Control itself).
         $own = array_filter(
             $rc->getMethods(ReflectionMethod::IS_PUBLIC),
             static function (ReflectionMethod $m) use ($rc): bool {
+                if (isInternal($m->getDocComment())) {
+                    return false;
+                }
                 $decl = $m->getDeclaringClass()->getName();
-                if ($decl === 'Libui\\Control') {
+                if ($decl === 'Libui\\Control' && $rc->getName() !== 'Libui\\Control') {
                     return false;
                 }
                 return $decl === $rc->getName() || str_starts_with($decl, 'Libui\\Generated\\');
@@ -256,9 +282,16 @@ foreach ($groups as $label => $fqcns) {
             $byName[$m->getName()] ??= $m;
         }
         $own = array_values($byName);
-        usort($own, static fn ($a, $b) => $a->isStatic() === $b->isStatic() ? strcmp($a->getName(), $b->getName()) : ($a->isStatic() ? -1 : 1));
+        usort($own, static function (ReflectionMethod $a, ReflectionMethod $b): int {
+            if ($a->isStatic() === $b->isStatic()) {
+                return strcmp($a->getName(), $b->getName());
+            }
 
-        $inheritsControl = $rc->isSubclassOf('Libui\\Control');
+            return $a->isStatic() ? -1 : 1;
+        });
+
+        // Menus are owned by libui and reject uiControl verbs at runtime.
+        $inheritsControl = $rc->isSubclassOf('Libui\\Control') && ! in_array($rc->getShortName(), ['Menu', 'MenuItem'], true);
         if ($own === []) {
             $out[] = $inheritsControl ? '_Inherits the common widget verbs from `Control`._' : '_No public methods._';
             $out[] = '';
@@ -270,7 +303,7 @@ foreach ($groups as $label => $fqcns) {
         }
 
         foreach ($own as $m) {
-            if ($m->getName() === '__destruct') {
+            if ($m->getName() === '__destruct' || $m->getName() === '__clone') {
                 continue;
             }
             $sig = ($m->isStatic() ? 'static ' : '') . $m->getName() . '(' . renderParams($m) . ')';

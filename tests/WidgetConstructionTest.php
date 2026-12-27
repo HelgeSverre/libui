@@ -40,8 +40,9 @@ final class WidgetConstructionTest extends LibuiTestCase
     public function testDialogFacadeExposesMessageBox(): void
     {
         // Don't invoke it — it would block on a modal dialog.
-        $this->assertTrue(method_exists(Ui::class, 'msgBox'));
-        $this->assertTrue(method_exists(Ui::class, 'openFile'));
+        $reflection = new \ReflectionClass(Ui::class);
+        $this->assertTrue($reflection->hasMethod('msgBox'));
+        $this->assertTrue($reflection->hasMethod('openFile'));
     }
 
     public function testEventHandlersBindFluently(): void

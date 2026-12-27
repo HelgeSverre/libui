@@ -204,7 +204,7 @@ abstract class Control
      *
      * Exposed solely so the testing harness ({@see \Libui\Testing\Inspect})
      * can assert that event handlers were registered without running the
-     * event loop. Has no effect on widget behaviour.
+     * event loop. Has no effect on widget behavior.
      *
      * @internal
      * @return list<callable> The retained callbacks, in registration order
@@ -218,8 +218,7 @@ abstract class Control
      * Drops every retained widget callback trampoline.
      *
      * Called by {@see Ffi::uninit()} once libui's loop is torn down: the native
-     * pointers into these closures are dead, so holding them only leaks. A fresh
-     * {@see Ffi::init()} then starts from an empty store.
+     * pointers into these closures are dead, so holding them only leaks.
      *
      * @internal
      */

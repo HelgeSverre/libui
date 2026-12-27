@@ -40,12 +40,18 @@ tracked in git — see `.gitignore`), so you need `meson` and `ninja` installed
 (`brew install meson ninja`). Run `composer gate` (and ideally `composer smoke`)
 after any regen to confirm the header still binds and widgets still construct.
 
-Before sending a change, also run the static analysis and tests:
+Before sending a change, also run formatting, linting, static analysis, and tests:
 
 ```sh
-composer test        # the full PHPUnit suite (tests/, the Libui\Tests namespace)
+composer format:check
+composer lint
 composer stan        # PHPStan (level 6, with FFI-dynamic errors baselined)
+composer gate
+composer test        # the full PHPUnit suite (tests/, the Libui\Tests namespace)
 ```
+
+If you changed the public API or docblocks, also run `composer docs:api` and
+commit the updated `docs/API.md`.
 
 Tests are PHPUnit. `composer gate` and `composer smoke` run focused subsets via
 `@group gate` / `@group smoke`; new tests extend `Libui\Tests\LibuiTestCase`
@@ -88,7 +94,7 @@ Follow these throughout `src/`:
 - **Retain callbacks or the native trampoline is freed.** A PHP closure handed to
   C as a function pointer will be garbage-collected while libui still holds the
   pointer, crashing mid-event-loop. Always wrap it in `Control::keep($cb)` (which
-  stores it for the process lifetime) before passing it to a `uiXOn*` function.
+  retains it until `Ffi::uninit()`) before passing it to a `uiXOn*` function.
 - **libui structs are passed by pointer.** Build a struct with `Ffi::get()->new()`
   or `Ffi::new()`, take its address with `\FFI::addr(...)`, and **keep the
   `\FFI\CData` alive** (e.g. assign it to a retained property) for as long as C

@@ -51,7 +51,7 @@ final class App
         return $this;
     }
 
-    /** Initialise libui, show the windows, run the loop until quit, then uninit. */
+    /** Initialize libui, show the windows, run the loop until quit, then uninit. */
     public function run(): void
     {
         if ($this->windows === []) {
@@ -69,7 +69,14 @@ final class App
             $closed = [];
             foreach ($this->windows as $index => $window) {
                 $closed[$index] = false;
-                $window->onClosing(static function () use (&$closed, $index, $window) {
+                $userClosing = $window->closingHandler();
+                $window->registerNativeOnClosing(static function () use (&$closed, $index, $window, $userClosing): bool {
+                    if ($userClosing !== null) {
+                        $result = $userClosing($window);
+                        if (! $window->isDestroyed() && ($result === false || $result === 0)) {
+                            return false;
+                        }
+                    }
                     $window->notifyClosing();
                     $closed[$index] = true;
                     // Closing the primary (first) window quits the app; others just close.

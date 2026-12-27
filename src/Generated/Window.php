@@ -342,39 +342,39 @@ class Window extends Control
     /**
      * Returns whether or not the window is kept in front of other windows.
      *
-     * @return int `TRUE` if window is kept in front, `FALSE` otherwise.
+     * @return bool `TRUE` if window is kept in front, `FALSE` otherwise.
      *
      * libui: uiWindowKeepAbove
      */
-    public function keepAbove(): int
+    public function keepAbove(): bool
     {
-        return \Libui\Ffi::get()->uiWindowKeepAbove($this->handle());
+        return \Libui\Ffi::get()->uiWindowKeepAbove($this->handle()) !== 0;
     }
 
     /**
      * Sets whether or not the window is kept in front of other windows.
      *
-     * @param int $keepAbove `TRUE` to keep window in front of others, `FALSE` otherwise.
+     * @param bool $keepAbove `TRUE` to keep window in front of others, `FALSE` otherwise.
      * @note This method is merely a hint and may be ignored by the system.
      *
      * libui: uiWindowSetKeepAbove
      */
-    public function setKeepAbove(int $keepAbove): static
+    public function setKeepAbove(bool $keepAbove): static
     {
-        \Libui\Ffi::get()->uiWindowSetKeepAbove($this->handle(), $keepAbove);
+        \Libui\Ffi::get()->uiWindowSetKeepAbove($this->handle(), (int) $keepAbove);
         return $this;
     }
 
     /**
      * Designates a child control as the window's draggable titlebar. Intended for borderless (custom-chrome) windows: press...
      *
-     * @param \Libui\Control $titlebar A child control to use as the drag handle, or `NULL`.
+     * @param ?\Libui\Control $titlebar A child control to use as the drag handle, or `NULL`.
      *
      * libui: uiWindowSetTitlebar
      */
-    public function setTitlebar(\Libui\Control $titlebar): static
+    public function setTitlebar(?\Libui\Control $titlebar): static
     {
-        \Libui\Ffi::get()->uiWindowSetTitlebar($this->handle(), \Libui\Ffi::control($titlebar->handle()));
+        \Libui\Ffi::get()->uiWindowSetTitlebar($this->handle(), $titlebar === null ? null : \Libui\Ffi::control($titlebar->asControl()));
         return $this;
     }
 

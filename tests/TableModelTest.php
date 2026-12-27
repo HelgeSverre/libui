@@ -12,7 +12,7 @@ use PHPUnit\Framework\TestCase;
  * uiNewTableModel() is never freed with uiFreeTableModel().
  *
  * uiUninit() aborts the whole process, so the lifecycle can't run in the shared
- * PHPUnit process — each case is driven through tests/table_lifecycle.php in its
+ * PHPUnit process — each case is driven through tests/Fixtures/table-lifecycle.php in its
  * own subprocess and asserted by exit code. The 'leak' runner traps the SIGTRAP
  * and _exit()s with a non-zero code, so the abort stays a clean process exit
  * instead of an OS-level crash (no ReportCrash .ips, no "quit unexpectedly").
@@ -24,10 +24,10 @@ final class TableModelTest extends TestCase
     {
         // PHP_BINARY must be escaped too — e.g. Herd's path has spaces
         // ("…/Application Support/Herd/bin/php85"), which the shell would split.
-        $cmd = escapeshellarg(\PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/table_lifecycle.php') . ' ' . escapeshellarg($mode);
+        $cmd = escapeshellarg(\PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/Fixtures/table-lifecycle.php') . ' ' . escapeshellarg($mode);
 
         // Swallow libui's "[libui] You have a bug" leak line. The 'leak' runner
-        // converts libui's SIGTRAP into a clean exit itself (see table_lifecycle.php),
+        // converts libui's SIGTRAP into a clean exit itself (see Fixtures/table-lifecycle.php),
         // so no signal-death noise reaches this shell. The null device differs by OS.
         $null = \PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
         $output = [];

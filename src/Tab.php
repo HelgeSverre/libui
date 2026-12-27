@@ -14,9 +14,9 @@ class Tab extends Generated\Tab
      * Appends a page and marks it margined in one step.
      *
      * @param string $name Label text.
-     * @param \Libui\Control $c Control to append.
+     * @param Control $c Control to append.
      */
-    public function appendMargined(string $name, \Libui\Control $c): static
+    public function appendMargined(string $name, Control $c): static
     {
         $this->append($name, $c);
         $this->setMargined($this->numPages() - 1, true);
@@ -26,12 +26,17 @@ class Tab extends Generated\Tab
     /**
      * Appends an ordered map of pages, keyed by their label.
      *
-     * @param array<string, \Libui\Control> $named Ordered map of title => Control.
+     * @param array<string, Control> $named Ordered map of title => Control.
+     * @param bool $margined When true, marks every appended page as margined.
      */
-    public function pages(array $named): static
+    public function pages(array $named, bool $margined = false): static
     {
         foreach ($named as $name => $control) {
-            $this->append($name, $control);
+            if ($margined) {
+                $this->appendMargined($name, $control);
+            } else {
+                $this->append($name, $control);
+            }
         }
         return $this;
     }

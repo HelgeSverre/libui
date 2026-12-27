@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Libui\Tests;
 
+use Libui\Box;
 use Libui\Entry;
 use Libui\Form;
+use Libui\Label;
 
 /**
  * Covers the hand-written Form facade: $fields ordered-list tracking, the
@@ -14,6 +16,15 @@ use Libui\Form;
  */
 final class FormTest extends LibuiTestCase
 {
+    public function testConstructorPaddedOption(): void
+    {
+        $unpadded = new Form();
+        $this->assertFalse($unpadded->padded());
+
+        $padded = new Form(padded: true);
+        $this->assertTrue($padded->padded());
+    }
+
     public function testAppendAndValues(): void
     {
         $form = new Form();
@@ -74,5 +85,54 @@ final class FormTest extends LibuiTestCase
 
         $this->assertSame(2, $form->numChildren());
         $this->assertSame(['A' => 'a', 'C' => 'c'], $form->values());
+    }
+
+    public function testValuesAndSetValuesSkipNonValueControls(): void
+    {
+        $form = new Form();
+        $entry = new Entry()->setText('Ada');
+        $form->append('Heading', new Label('Section'));
+        $form->append('Name', $entry);
+
+        $this->assertSame(['Name' => 'Ada'], $form->values());
+
+        $form->setValues(['Heading' => 'ignored', 'Name' => 'Grace']);
+        $this->assertSame(['Name' => 'Grace'], $form->values());
+    }
+
+    public function testValuesThrowsOnDestroyedForm(): void
+    {
+        $form = new Form();
+        $form->append('Name', new Entry());
+        $form->destroy();
+
+        $this->expectException(\LogicException::class);
+        $form->values();
+    }
+
+    public function testSetValuesThrowsOnDestroyedForm(): void
+    {
+        $form = new Form();
+        $form->append('Name', new Entry());
+        $form->destroy();
+
+        $this->expectException(\LogicException::class);
+        $form->setValues(['Name' => 'Ada']);
+    }
+
+    public function testMarkDestroyedClearsTrackedFields(): void
+    {
+        $box = new Box();
+        $form = new Form();
+        $form->append('Name', new Entry());
+        $box->append($form);
+
+        $fieldsProp = new \ReflectionProperty(Form::class, 'fields');
+        $this->assertCount(1, $fieldsProp->getValue($form));
+
+        $box->destroy();
+
+        $this->assertTrue($form->isDestroyed());
+        $this->assertSame([], $fieldsProp->getValue($form));
     }
 }

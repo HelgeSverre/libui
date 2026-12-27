@@ -18,7 +18,7 @@ namespace Libui;
  * Cancellation is *lazy*: libui's uiTimer has no cancel call (a timer stops only
  * by returning 0 from its own callback). So after cancel() the user callback is
  * never invoked again, and the native timer stops on its next wake-up. For a
- * one-shot delay cancelled before it fires, the callback simply never runs.
+ * one-shot delay canceled before it fires, the callback simply never runs.
  *
  * For full async integration, drive your event loop (Revolt/ReactPHP/Amp) from a
  * short Loop::repeat() tick and marshal completions back with Loop::defer().
@@ -35,9 +35,6 @@ final class Loop
 
     /** Next timer ID handed out by delay()/repeat(). */
     private static int $nextId = 1;
-
-    /** Whether the native event loop is currently running (between run() and stop()). */
-    private static bool $running = false;
 
     /**
      * Schedule a callback to run once on the next event-loop tick.
@@ -71,8 +68,8 @@ final class Loop
         self::$timers[$id] = true;
 
         Ffi::timer($milliseconds, static function () use ($id, $callback): bool {
-            // Cancelled before it fired — do nothing and stop the native timer.
-            if (! isset(self::$timers[$id])) {
+            // Canceled before it fired — do nothing and stop the native timer.
+            if (! \array_key_exists($id, self::$timers)) {
                 return false;
             }
             // One-shot: consume the ID before running, so re-entrant cancel() is a no-op.
@@ -88,7 +85,7 @@ final class Loop
      * Schedule a callback to run repeatedly at a fixed interval.
      *
      * The callback fires every $milliseconds until it returns false, it is
-     * cancelled, or it throws (a throw is reported to STDERR and stops the timer).
+     * canceled, or it throws (a throw is reported to STDERR and stops the timer).
      *
      * @param int $milliseconds Interval in milliseconds (must be > 0)
      * @param callable $callback The callback to invoke; return false to stop
@@ -105,13 +102,13 @@ final class Loop
         self::$timers[$id] = true;
 
         Ffi::timer($milliseconds, static function () use ($id, $callback): bool {
-            // Cancelled (externally or by a previous self-cancel) — stop the native timer.
-            if (! isset(self::$timers[$id])) {
+            // Canceled (externally or by a previous self-cancel) — stop the native timer.
+            if (! \array_key_exists($id, self::$timers)) {
                 return false;
             }
 
             // Explicit stop request from the callback. A callback that cancels
-            // itself but returns true is caught by the isset check on the next wake.
+            // itself but returns true is caught by the active-timer check on the next wake.
             if ($callback() === false) {
                 unset(self::$timers[$id]);
                 return false;
@@ -127,7 +124,7 @@ final class Loop
      * Cancel a scheduled timer.
      *
      * After this returns the callback for $id will not be invoked again. The
-     * underlying native timer stops lazily on its next wake-up. Cancelling an
+     * underlying native timer stops lazily on its next wake-up. Canceling an
      * unknown or already-finished ID is a harmless no-op.
      *
      * @param int $id The timer ID returned by delay() or repeat()
@@ -140,27 +137,22 @@ final class Loop
     /**
      * Whether the native event loop is currently running.
      *
-     * True between {@see Loop::run()} and {@see Loop::stop()} (i.e. inside any
-     * callback dispatched by the loop).
+     * True while inside {@see Ffi::main()}, including {@see Loop::run()},
+     * {@see Window::run()}, and {@see App::run()}.
      */
     public static function isRunning(): bool
     {
-        return self::$running;
+        return Ffi::isMainRunning();
     }
 
     /**
      * Run the event loop until {@see Loop::stop()} is called or all windows close.
      *
-     * Equivalent to {@see Ffi::main()} with running-state tracking.
+     * Equivalent to {@see Ffi::main()}.
      */
     public static function run(): void
     {
-        self::$running = true;
-        try {
-            Ffi::main();
-        } finally {
-            self::$running = false;
-        }
+        Ffi::main();
     }
 
     /**
@@ -171,5 +163,15 @@ final class Loop
     public static function stop(): void
     {
         Ffi::quit();
+    }
+
+    /**
+     * Clear tracked timer IDs on shutdown. Called automatically by {@see Ffi::uninit()}.
+     *
+     * @internal
+     */
+    public static function reset(): void
+    {
+        self::$timers = [];
     }
 }

@@ -19,6 +19,7 @@ have PHP 8.5+ with FFI. For *why* the library is built the way it is, read
 - [Async — the event loop](#async--the-event-loop)
 - [Colours](#colours)
 - [Custom drawing](#custom-drawing)
+- [Custom-chrome windows](#custom-chrome-windows)
 - [Attributed text](#attributed-text)
 - [Tables (data grids)](#tables-data-grids)
 - [Images](#images)
@@ -27,6 +28,7 @@ have PHP 8.5+ with FFI. For *why* the library is built the way it is, read
 - [The raw FFI escape hatch](#the-raw-ffi-escape-hatch)
 - [Gotchas](#gotchas)
 - [Platform notes](#platform-notes)
+- [Native ownership and safe teardown](#native-ownership-and-safe-teardown)
 
 ---
 
@@ -75,7 +77,7 @@ There are three layers; pick the highest one that fits.
 ### `Window::run()` — one-call single window
 
 ```php
-$window->run(); // init → show → loop → uninit
+$window->run(); // show → loop → destroy → uninit (call Ffi::init() before creating widgets)
 ```
 
 Pass an `$afterClose` callback to free native resources that must outlive the
@@ -120,9 +122,10 @@ Ffi::main();   // blocks until Ffi::quit()
 Ffi::uninit();
 ```
 
-`Ffi::init()` is idempotent and must run before any widget is constructed.
-`Ffi::uninit()` must run *after* `Ffi::main()` returns; if you want to use libui
-again afterwards you must `init()` again.
+`Ffi::init()` is idempotent and must run before any widget or native resource is
+constructed. `Ffi::uninit()` must run *after* `Ffi::main()` returns. A shut-down
+session cannot be restarted in the same PHP process (`Ffi::init()` throws
+`LogicException`); start a fresh process for another session.
 
 ---
 
@@ -187,13 +190,18 @@ is accepted too, so legacy `append($child, 1)` still works.
 ```php
 use Libui\Grid;
 use Libui\Generated\Enum\Align;
-use Libui\Generated\Enum\At;
 
 $grid = new Grid();
-// append(child, left, top, xspan, yspan, hexpand, halign, vexpand, valign)
-$grid->append($label, 0, 0, 1, 1, 0, Align::Start, 0, Align::Center);
-$grid->append($entry, 1, 0, 1, 1, 1, Align::Fill,  0, Align::Center);
+// Friendly helper: spans default to 1, expand flags are bools, align defaults to Fill
+$grid->appendAt($label, left: 0, top: 0, halign: Align::Start, valign: Align::Center);
+$grid->appendAt($entry, left: 1, top: 0, hexpand: true, valign: Align::Center);
+
+// Single-cell shortcut (non-expanding, Fill alignment):
+$grid->place($button, column: 2, row: 0);
 ```
+
+The raw 9-argument generated `append()` and relative `insertAt()` (using
+`Libui\Generated\Enum\At`) are also available when you need them.
 
 ### Form — labelled rows
 
@@ -206,9 +214,9 @@ $form->append('Name', $nameEntry);
 $form->appendStretchy('Bio', $bioEntry); // this row grows vertically
 ```
 
-**Bulk binding.** Input widgets implement `HasValue` (`value()`/`setValue()`), and
-a `Form` tracks its fields by label, so you can read and write a whole form at once
-instead of wiring each control:
+**Bulk binding.** Input widgets (including `DateTimePicker`) implement
+`HasValue` (`value()`/`setValue()`), and a `Form` tracks its fields by label, so
+you can read and write a whole form at once instead of wiring each control:
 
 ```php
 $form->setValues(['Name' => 'Ada', 'Subscribe' => true, 'Age' => 36]);
@@ -255,23 +263,23 @@ $group = (new Group('Settings'))->setChild($box);
 
 ## Declarative layout — the `Build` facade
 
-`Libui\Build` is a thin, declarative layer over `Box`, `Form` and `Window`: it
-trades the imperative `->append()` chains for nested constructor calls, so the PHP
-reads like the layout tree it builds. It's additive — every widget underneath is
-the same one you'd make by hand.
+`Libui\Build` is a thin, declarative layer over `Box`, `Form`, `Group`, `Tab`,
+and `Window`: it trades the imperative `->append()` chains for nested
+constructor calls, so the PHP reads like the layout tree it builds. It's
+additive — every widget underneath is the same one you'd make by hand.
 
 ```php
 use Libui\Build;
 
 $form = Build::form([
     'Name'  => new Entry(),
-    'Email' => new Entry(),
+    'Notes' => Build::stretchy(new MultilineEntry()),
 ]);
 
 $layout = Build::vbox(
     new Label('Welcome'),
-    $form,
-    Build::stretchy(new MultilineEntry()), // grows to fill the box
+    Build::group('Profile', $form),
+    Build::stretchy(Build::tabs(['Log' => new MultilineEntry()])),
 );
 
 $window = Build::window('Demo', 640, 480, $layout);
@@ -284,12 +292,17 @@ The pieces:
   (vertical / horizontal) with each child appended in order. For an unpadded box,
   drop to `new Box(false)` / `Box::horizontal(false)`.
 - **`Build::stretchy($control)`** — wrap a child to mark it stretchy inside a
-  `vbox`/`hbox` (the equivalent of `appendStretchy()`). Bare controls are
-  non-stretchy. The returned marker is opaque — only `vbox`/`hbox` consume it.
+  `vbox`, `hbox`, or `form` (the equivalent of `appendStretchy()`). Bare
+  controls are non-stretchy. The returned marker is opaque.
 - **`Build::form(['Title' => $control, …])`** — a padded `Form` built from an
-  ordered `label => control` map.
-- **`Build::window($title, $width, $height, $child, $margined = true)`** — a
-  top-level `Window` with its single child set and margins on by default.
+  ordered `label => control` map; values may be bare controls or
+  `Build::stretchy($control)`.
+- **`Build::group($title, $child, $margined = true)`** — a titled `Group` with
+  its child set and margins on by default.
+- **`Build::tabs(['Title' => $control, …], $margined = true)`** — a `Tab`
+  container built from an ordered `title => control` map, margined by default.
+- **`Build::window($title, $width, $height, $child, $margined = true, $hasMenubar = false)`** —
+  a top-level `Window` with its single child set and margins on by default.
 
 ---
 
@@ -308,9 +321,10 @@ $window->onClosing(function (): bool {
 });
 ```
 
-Callbacks are **retained for the process lifetime** automatically (see
-[the callback gotcha](#closures-passed-to-c-are-kept-forever)). You don't manage
-their lifetime, but be aware they never get garbage-collected.
+Callbacks are **retained until lifecycle shutdown (`Ffi::uninit()`)**
+automatically (see [the callback gotcha](#closures-passed-to-c-are-kept-until-shutdown)).
+You don't manage their lifetime, but be aware they are not garbage-collected
+while the session is running.
 
 Any exception thrown inside a handler is **caught and reported to STDERR**, not
 propagated — a PHP exception unwinding into libui's C trampoline would crash the
@@ -340,27 +354,36 @@ A cancelled chooser returns an empty string.
 
 ## Menus
 
-Menus are application-global and **must be created before the first window** —
-this is now enforced: constructing a `Menu` after a `Window` exists throws a
-`MenuOrderException` instead of silently doing nothing.
+Menus are application-global and **must be built (along with all their items)
+before the first window** — constructing a `Menu` after a `Window` exists throws
+a `MenuOrderException` instead of silently breaking.
 
-Wire items with `onClick(fn (MenuItem $item) => …)` — a clean handler that doesn't
-leak libui's raw window pointer. Pair it with a `Dialogs` facade bound to your
-window so you don't pass the parent on every call (and `openFile()`/`saveFile()`
-return `null` on cancel, distinct from an empty pick):
+Wire regular, check, Preferences, and About items with
+`onClick(fn (MenuItem $item) => …)` — a clean handler that doesn't leak libui's
+raw window pointer. Note that libui **forbids** `onClick()`/`onClicked()` on a
+Quit item (calling either throws `LogicException`); handle Quit via
+`App::onShouldQuit()` or `Ffi::onShouldQuit()` instead. Pair menu handlers with
+a `Dialogs` facade bound to your window so you don't pass the parent on every
+call (and `openFile()`/`saveFile()` return `null` on cancel, distinct from an
+empty pick):
 
 ```php
 use Libui\Menu;
 use Libui\Dialogs;
+use Libui\Window;
 
+// 1. Build all menus and items BEFORE creating the first window
 $file = new Menu('File');
-$file->appendItem('Open…');            // wire onClick after the window exists (below)
-$file->appendQuitItem();               // standard items support onClick() too
+$open = $file->appendItem('Open…');
+$save = $file->appendItem('Save As…');
+$file->appendSeparator();
+$file->appendQuitItem(); // handle quit via App::onShouldQuit(), not onClick()
 
+// 2. Create the window, then wire item handlers that need it
 $window = new Window('App', 640, 480, hasMenubar: true);
 $dialogs = Dialogs::for($window);
 
-$file->appendItem('Save As…')->onClick(function () use ($dialogs) {
+$save->onClick(function () use ($dialogs) {
     $path = $dialogs->saveFile();
     if ($path !== null) {
         $dialogs->msgBox('Saved', $path);
@@ -413,7 +436,7 @@ Loop::repeat(10, function () use ($client) {
 Loop::defer(fn () => $statusLabel->setText('done'));
 ```
 
-See [`examples/async_http.php`](../examples/async_http.php) for the pattern.
+See [`examples/async-http.php`](../examples/async-http.php) for the pattern.
 
 ---
 
@@ -441,8 +464,8 @@ the binding takes a colour:
 
 ```php
 Brush::color(Color::hex('#312B90'));               // fills
-Attribute::fromColor(Color::rgb(0xE01515));        // text colour
-Attribute::backgroundFromColor(Color::white());    // text background
+Attribute::color(Color::rgb(0xE01515));            // text colour (fromColor() also works)
+Attribute::background(Color::white());             // text background (backgroundFromColor() also works)
 $ctx->drawString('Hi', $font, Color::white(), 10, 10);  // also still accepts [r,g,b,a]
 $colorButton->setColor(Color::rgb(0x3380E6));
 $current = $colorButton->getColor();               // returns a Color
@@ -482,7 +505,18 @@ $delegate = new class extends AreaDelegate {
 
     public function mouse(AreaMouseEvent $e): void
     {
-        // $e->x, $e->y, $e->down, $e->up, …
+        // $e->x, $e->y, $e->down, $e->up, $e->hasModifier(Modifiers::Ctrl->value), …
+    }
+
+    public function key(AreaKeyEvent $e): bool
+    {
+        // $e->key, $e->extKey() (?ExtKey), $e->hasModifier(Modifiers::Super->value)
+        return false;
+    }
+
+    public function scroll(AreaScrollEvent $e): void
+    {
+        // $e->deltaX, $e->deltaY, $e->x, $e->y, $e->hasModifier(...)
     }
 };
 
@@ -494,8 +528,10 @@ Key pieces:
 
 - **`DrawContext`** is valid only for the duration of one `draw()` call. Don't
   stash it.
-- **`fillPath()` / `strokePath()`** build, paint, and free a `Path` for you. Use
-  raw `Path` + `fill()`/`stroke()` if you need to reuse a path.
+- **`fill()` / `stroke()` / `fillPath()` / `strokePath()`** accept either a
+  `Brush` or a `Color` directly; `fillPath()`/`strokePath()` build, paint, and
+  free a `Path` for you. Use raw `Path` + `fill()`/`stroke()` if you need to
+  reuse a path.
 - **`Brush::rgb(0xRRGGBB)`**, `Brush::solid($r, $g, $b, $a)`, and
   `Brush::linearGradient(...)` / `Brush::radialGradient(...)` paint fills.
 - **`save()` / `restore()` / `clip()` / `transform()`** manage clip and transform
@@ -503,10 +539,12 @@ Key pieces:
 
 Shape & shortcut sugar (all additive — the primitives above still work):
 
-- **`Path`** has `line()`, `circle()`, `arc()`, `roundedRect()`, and bézier
-  helpers, so you rarely hand-roll `newFigure`/`lineTo`/`arcTo` sequences.
-- **`DrawContext`** has `fillRect()`, `strokeRect()`, `fillCircle()`,
-  `strokeCircle()` — each takes a `Brush` *or* a `Color` directly.
+- **`Path`** has `rect()`, `line()`, `circle()`, `arc()`, `roundedRect()`, and
+  bézier helpers, so you rarely hand-roll `newFigure`/`lineTo`/`arcTo` sequences.
+- **`DrawContext`** has `fillRect()`, `strokeRect()`, `fillRoundedRect()`,
+  `strokeRoundedRect()`, `fillCircle()`, `strokeCircle()`, `drawLine()`, and
+  `drawText()` (alias for `text()`) — shape helpers accept a `Brush` *or* a
+  `Color` directly.
 - **Gradients** accept typed `Stop`s built from `Color`:
   `Brush::linearGradient($x0, $y0, $x1, $y1, [Stop::at(0.0, Color::rgb(0x312B90)), Stop::at(1.0, Color::rgb(0x0296C3))])`.
 - **`StrokeParams`** has a fluent builder:
@@ -526,7 +564,8 @@ $area->setSize(3000, 2000);                      // resize the scrollable canvas
 $area->scrollTo(0, 800, 400, 300);               // bring a rectangle into view
 ```
 
-`setSize()` / `scrollTo()` are no-ops on a non-scrolling area.
+`setSize()`, `scrollTo()`, and `queueRedrawAll()` return `$this` for fluent
+chaining; `setSize()` / `scrollTo()` are no-ops on a non-scrolling area.
 
 ### Dragging and resizing the window from an Area
 
@@ -577,13 +616,17 @@ $window->setTitlebar($bar);   // drag this control to move the window
 $window->setShadow(true);     // on by default for borderless windows
 ```
 
-- **`setTitlebar(Control)`** marks a child as the drag handle — dragging its empty
-  areas moves the window, while buttons/entries inside it keep working. (On macOS
-  the whole window background drags; Windows/GTK honor the specific control.)
-- **`setCornerStyle(WindowCornerStyle)`** rounds the window. The enum is a preset
-  (`None`/`Rounded`/`RoundedSmall`) so it behaves consistently everywhere — Windows
-  only exposes presets via DWM.
+- **`setTitlebar(?Control)`** marks a child as the drag handle (or pass `null`
+  to clear it) — dragging its empty areas moves the window, while
+  buttons/entries inside it keep working. (On macOS the whole window background
+  drags; Windows/GTK honor the specific control.)
+- **`setCornerStyle(WindowCornerStyle)` / `cornerStyle(): WindowCornerStyle`**
+  rounds the window (and queries the active preset; `getCornerStyle()` also
+  works). The enum is a preset (`None`/`Rounded`/`RoundedSmall`) so it behaves
+  consistently everywhere — Windows only exposes presets via DWM.
 - **`setShadow(bool)`** restores the drop shadow a borderless window would lose.
+- **`setKeepAbove(bool)` / `keepAbove(): bool`** toggles and queries
+  always-on-top window state.
 
 **Cross-platform support (best-effort, R9 — the window always works regardless):**
 
@@ -593,7 +636,9 @@ $window->setShadow(true);     // on by default for borderless windows
 | Shadow | yes (DWM) | yes | compositor-dependent |
 | Titlebar drag / resize | yes | yes | X11 yes; Wayland limited |
 
-[`examples/palette.php`](../examples/palette.php) is built on this API.
+[`examples/palette.php`](../examples/palette.php) showcases custom-chrome
+borderless/rounded windows (using `Area::beginUserWindowMove()` for its custom
+header area, since the single `Area` handles mouse events directly).
 
 ---
 
@@ -617,14 +662,19 @@ $font   = new FontDescriptor('Helvetica', 18.0);
 $layout = new TextLayout($string, $font, width: 400.0);
 
 // In an Area's draw():
-$ctx->text($layout, 10, 10);
-[$w, $h] = $layout->extents(); // measured size after wrapping
+$ctx->drawText($layout, 10, 10); // or $ctx->text($layout, 10, 10)
+[$w, $h] = $layout->extents();   // measured size after wrapping
 ```
 
 `Attribute` has static builders: `color()`, `rgb(0xRRGGBB)`, `background()`,
 `weight()`, `italic()`, `stretch()`, `size()`, `family()`, `underline()`,
-`underlineColor()`. The colour builders also take a typed `Color` via
-`fromColor()` / `backgroundFromColor()`.
+`underlineColor()`, `features()`. `color()` and `background()` accept either a
+`Color` instance or `($r, $g, $b, $a)` floats (and `fromColor()` /
+`backgroundFromColor()` remain available).
+
+`AttributedString` provides `text()` to read the plain UTF-8 string and
+`delete($start, $end)` to remove byte ranges. `TextLayout` supports `setWidth()`,
+`setFont()`, and `setAlign()` (rebuilding the native layout automatically).
 
 `AttributedString`, `FontDescriptor`, `TextLayout` and `Attribute` hold native
 memory; they free themselves on destruction, but you can call `free()` explicitly.
@@ -658,22 +708,22 @@ is a shortcut for the measured height (handy for wrapping text in a custom Area)
 
 `Text\OpenTypeFeatures` is a bag of four-character OpenType feature tags (e.g.
 `liga`, `smcp`, `tnum`) mapped to integer values. Build one, then apply it over a
-range with an `AttributeType::Features` attribute:
+range with `Attribute::features($features)`:
 
 ```php
 use Libui\Text\AttributedString;
 use Libui\Text\Attribute;
 use Libui\Text\OpenTypeFeatures;
-use Libui\Generated\Enum\AttributeType;
 
 $features = (new OpenTypeFeatures())
     ->add('liga', 1)   // enable standard ligatures
-    ->add('smcp', 1);  // small caps
+    ->add('smcp', 1)   // small caps
+    ->remove('smcp');  // drop a tag
 
 $value = $features->get('liga'); // 1, or null if the tag isn't present
 
 $string = new AttributedString();
-$string->append('Office', new Attribute(AttributeType::Features, 0, 0, $features));
+$string->append('Office', Attribute::features($features));
 ```
 
 The tag must be exactly four characters (anything else throws
@@ -745,10 +795,10 @@ use Libui\Generated\Enum\TableSelectionMode;
 
 $table->setSelectionMode(TableSelectionMode::ZeroOrMany);
 $rows = $table->selectedRows();                 // int[] of selected row indices
-// Handlers receive the Table; read the current selection from it:
+// Handlers receive the Table (and row index for row-click events):
 $table->onSelectionChanged(fn (Table $t) => print implode(',', $t->selectedRows()));
-$table->onRowClicked(fn (Table $t) => /* … */ null);
-$table->onRowDoubleClicked(fn (Table $t) => /* … */ null);
+$table->onRowClicked(fn (Table $t, int $row) => /* … */ null);
+$table->onRowDoubleClicked(fn (Table $t, int $row) => /* … */ null);
 ```
 
 ### Sortable columns
@@ -784,8 +834,10 @@ $current = $table->sortIndicator(0); // SortIndicator::{None,Ascending,Descendin
 `setSortIndicator($column, $indicator)` and `sortIndicator($column)` get/set the
 arrow. After reordering your rows, notify the model so libui re-reads the cells.
 
-For an editable text column, pass the editable model column and override
-`cellEditable()` + `setCellValue()` in your delegate.
+For an editable text column, pass an `Int` editable-flag model column (whose
+`cellValue()` returns `1`/`0`), or use `Table::ALWAYS_EDITABLE` /
+`Table::NEVER_EDITABLE` as `$editableModelColumn`, and override `setCellValue()`
+in your delegate.
 
 ### Model lifetime is handled for you
 
@@ -801,7 +853,7 @@ See [`examples/table.php`](../examples/table.php).
 
 ## Images
 
-`Image` wraps a libui bitmap for table image columns or area drawing.
+`Image` wraps a libui bitmap for table image columns.
 
 ```php
 use Libui\Image;
@@ -814,7 +866,8 @@ $tile = Image::fromRgba($rgbaBytes, 16, 16);         // raw RGBA, 4 bytes/pixel
   It throws if `ext-gd` is missing or the file can't be read.
 - `fromRgba($bytes, $w, $h)` requires **exactly** `w * h * 4` bytes (it validates).
 - Pixel data is **copied** into libui synchronously, so the source buffer doesn't
-  need to outlive the call.
+  need to outlive the call. `append()` returns `$this` for chaining multiple
+  resolutions (e.g. 1x and 2x HiDPI representations).
 - Call `free()` when done; it's idempotent.
 
 ---
@@ -859,7 +912,7 @@ $args = $spy->lastArgs();           // arguments of the most recent call
 $first = $spy->argsOf(0);           // arguments of call #0 (negative = from end)
 
 // Wrap a real handler to record *and* run it:
-$spy = new CallbackSpy(fn (Table $t, int $col) => $t->setSortIndicator($col, $ind));
+$spy = new CallbackSpy(fn (Table $t, int $col) => $t->setSortIndicator($col, SortIndicator::Ascending));
 ```
 
 A `CallbackSpy` never touches FFI or the loop — it only observes calls dispatched
@@ -890,7 +943,8 @@ rendered geometry, or fire native events. For event assertions, use a
 
 ## The raw FFI escape hatch
 
-Not every libui function has a typed wrapper, but **all 299 are callable**. Reach
+Not every libui function has a typed wrapper, but **every C function in `ui.h` is
+callable**. Reach
 the raw handle and call the C function directly:
 
 ```php
@@ -913,12 +967,13 @@ generated parent.
 
 ## Gotchas
 
-### Closures passed to C are kept forever
-Every callback you register is retained statically for the process lifetime. libui
+### Closures passed to C are kept until shutdown
+Every callback you register is retained statically until `Ffi::uninit()`. libui
 holds a raw C pointer to it; if PHP garbage-collected the closure the next event
 would crash. This is automatic, but it means callbacks (and anything they capture
-via `use`) are never freed. Avoid capturing large objects you expect to be
-collected.
+via `use`) are not freed while the session is running. Avoid capturing large
+objects you expect to be collected mid-session, or rebuilding callback-bearing
+controls in an unbounded loop.
 
 ### Exceptions can't cross the C boundary
 A PHP exception thrown inside any libui callback (widget handlers, `Area`
@@ -943,10 +998,12 @@ It's only valid during the one `draw()` call it's handed to. Don't store it acro
 frames; request a repaint with `Area::queueRedrawAll()` instead.
 
 ### Native resources need freeing
-`Image`, `AttributedString`, `FontDescriptor`, `TextLayout`, `OpenTypeFeatures`,
-and `TableModel` hold native memory. Most free themselves on destruction, but for
-long-running apps that churn through many of them, call `free()` explicitly to
-avoid leaks.
+`Path`, `AttributedString`, `TextLayout`, `OpenTypeFeatures`, and `Attribute`
+free themselves on destruction (`__destruct`) and are swept at `Ffi::uninit()`.
+`TableModel` and `Image` stay registered in `Lifecycle` until freed explicitly or
+swept at `Ffi::uninit()` (so they are not GC'd on their own). `FontDescriptor`
+is PHP-owned FFI memory (`free()` is a no-op). For long-running apps that churn
+through many resources, call `free()` explicitly to avoid memory growth.
 
 ### `\FFI` vs `Libui\Ffi`
 The class names collide case-insensitively. In library code `\FFI` (the global) is
@@ -992,9 +1049,9 @@ Finalize a path with `end()` before drawing it, and create a new path to change
 its geometry afterward.
 
 An attributed string stays alive while a `TextLayout` uses it and cannot be
-freed explicitly until those layouts are freed. `TextLayout::setWidth()` and
-`setFont()` rebuild the native layout so subsequent measurement and drawing use
-the new values.
+freed explicitly until those layouts are freed. `TextLayout::setWidth()`,
+`setFont()`, and `setAlign()` rebuild the native layout so subsequent
+measurement and drawing use the new values.
 
 Text ranges use UTF-8 byte offsets on code-point boundaries. Invalid ranges,
 malformed UTF-8, and embedded NUL bytes are rejected before native calls. Create

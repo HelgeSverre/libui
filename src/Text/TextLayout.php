@@ -6,6 +6,7 @@ namespace Libui\Text;
 
 use Libui\Ffi;
 use Libui\Generated\Enum\DrawTextAlign;
+use Libui\Lifecycle;
 
 /**
  * A laid-out, ready-to-draw block of attributed text, wrapping
@@ -55,7 +56,7 @@ final class TextLayout
         $this->params = $params; // keep params alive for the call
         $this->layout = $ffi->uiDrawNewTextLayout(\FFI::addr($params));
         $this->freed = false;
-        \Libui\Lifecycle::registerDrawingResource($this);
+        Lifecycle::registerDrawingResource($this);
         $string->registerLayout($this);
     }
 
@@ -91,6 +92,24 @@ final class TextLayout
         $this->font = $font;
         $this->rebuild();
         return $this;
+    }
+
+    public function font(): FontDescriptor
+    {
+        return $this->font;
+    }
+
+    public function setAlign(DrawTextAlign $align): self
+    {
+        $this->handle();
+        $this->align = $align;
+        $this->rebuild();
+        return $this;
+    }
+
+    public function align(): DrawTextAlign
+    {
+        return $this->align;
     }
 
     private function newParams(): \FFI\CData
@@ -136,6 +155,8 @@ final class TextLayout
 
     /**
      * Get the extents as FFI \FFI\CData (the underlying C array).
+     *
+     * @deprecated Use {@see self::extents()} instead.
      */
     public function extentsCData(): \FFI\CData
     {

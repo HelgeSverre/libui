@@ -576,6 +576,18 @@ function parseParameters(string $text): array
 }
 
 /**
+ * Parse function-pointer typedef names (`typedef Ret (*uiFooFunc)(...);`).
+ *
+ * @return list<string>
+ */
+function parseCallbackTypedefs(string $cleaned): array
+{
+    preg_match_all('/typedef\s+[^;]+\(\s*\*\s*(ui[A-Za-z0-9_]+)\s*\)\s*\(/', $cleaned, $matches);
+
+    return array_values(array_unique($matches[1]));
+}
+
+/**
  * Parse the expanded enums: `typedef unsigned int NAME; enum { ... };`.
  *
  * @return array<string, array<string, int>>
@@ -749,10 +761,12 @@ function phpTypeForReturn(array $classification, array $generatedTypes): string
  *
  * @param array{raw: string, isCallback: bool, type: string, name: string} $param
  * @param array<string, array<string, int>> $enums
+ * @param list<string> $callbackTypedefs
  */
-function ffiTypeForParam(array $param, array $enums): string
+function ffiTypeForParam(array $param, array $enums, array $callbackTypedefs = []): string
 {
-    if ($param['isCallback']) {
+    $rawType = trim(str_replace('const', '', $param['type']));
+    if ($param['isCallback'] || in_array($rawType, $callbackTypedefs, true)) {
         return 'callable';
     }
 
@@ -1027,12 +1041,14 @@ function emitMethod(array $function, string $type, array $context): ?string
                 ? 'bool'
                 : phpTypeForParam($classification);
         $variable = '$' . ($param['name'] ?: "a{$index}");
-        $nullableChild = $ownership !== null && $ownership[0] === 'replace' && $param['name'] === $ownership[1];
+        $nullableTitlebar = $name === 'uiWindowSetTitlebar' && $param['name'] === 'titlebar';
+        $nullableChild = $ownership !== null && $ownership[0] === 'replace' && $param['name'] === $ownership[1] || $nullableTitlebar;
         if ($nullableChild) {
             $phpType = '?' . $phpType;
         }
         $signature[] = "{$phpType} {$variable}";
         $args[] = match (true) {
+            $nullableTitlebar => "{$variable} === null ? null : \\Libui\\Ffi::control({$variable}->asControl())",
             $nullableChild => "{$variable} === null ? null : " . marshalArg($classification, $variable),
             $phpType === 'bool' => "(int) {$variable}",
             default => marshalArg($classification, $variable),
@@ -1276,7 +1292,10 @@ function emitFacade(array $functions, array $context): string
         foreach ($function['params'] as $index => $param) {
             $classification = classify($param['type'], $enums, $types);
             $variable = '$' . ($param['name'] ?: "a{$index}");
-            $phpType = phpTypeForParam($classification);
+            $phpType =
+                $classification['kind'] === 'widget' && ($classification['name'] ?? null) === 'uiWindow'
+                    ? '\\Libui\\Window'
+                    : phpTypeForParam($classification);
             $signature[] = "{$phpType} {$variable}";
             $args[] = marshalArg($classification, $variable);
             $docTags[] = methodParamDoc(
@@ -1321,9 +1340,10 @@ function emitFacade(array $functions, array $context): string
  *
  * @param array<string, array{name: string, ret: string, params: list<array{raw: string, isCallback: bool, type: string, name: string}>}> $functions
  * @param array<string, array<string, int>> $enums
+ * @param list<string> $callbackTypedefs
  * @return list<string>
  */
-function ffiMethodLines(array $functions, array $enums): array
+function ffiMethodLines(array $functions, array $enums, array $callbackTypedefs = []): array
 {
     ksort($functions);
     $methods = [];
@@ -1332,7 +1352,7 @@ function ffiMethodLines(array $functions, array $enums): array
         $signature = [];
         foreach ($function['params'] as $index => $param) {
             $variable = '$' . ($param['name'] !== '' ? $param['name'] : "a{$index}");
-            $signature[] = ffiTypeForParam($param, $enums) . ' ' . $variable;
+            $signature[] = ffiTypeForParam($param, $enums, $callbackTypedefs) . ' ' . $variable;
         }
         $returnClassification = classify($function['ret'], $enums, []);
         $returnType = ffiTypeForReturn($returnClassification);
@@ -1348,10 +1368,11 @@ function ffiMethodLines(array $functions, array $enums): array
  *
  * @param array<string, array{name: string, ret: string, params: list<array{raw: string, isCallback: bool, type: string, name: string}>}> $functions
  * @param array<string, array<string, int>> $enums
+ * @param list<string> $callbackTypedefs
  */
-function emitFfiFunctionsInterface(array $functions, array $enums): string
+function emitFfiFunctionsInterface(array $functions, array $enums, array $callbackTypedefs = []): string
 {
-    $methods = ffiMethodLines($functions, $enums);
+    $methods = ffiMethodLines($functions, $enums, $callbackTypedefs);
 
     return (
         "<?php\n\ndeclare(strict_types=1);\n\nnamespace Libui\\Generated;\n\n"
@@ -1368,10 +1389,11 @@ function emitFfiFunctionsInterface(array $functions, array $enums): string
  *
  * @param array<string, array{name: string, ret: string, params: list<array{raw: string, isCallback: bool, type: string, name: string}>}> $functions
  * @param array<string, array<string, int>> $enums
+ * @param list<string> $callbackTypedefs
  */
-function emitFfiStub(array $functions, array $enums): string
+function emitFfiStub(array $functions, array $enums, array $callbackTypedefs = []): string
 {
-    $methods = ffiMethodLines($functions, $enums);
+    $methods = ffiMethodLines($functions, $enums, $callbackTypedefs);
 
     return (
         "<?php\n\ndeclare(strict_types=1);\n\n"
@@ -1548,11 +1570,12 @@ function partitionFunctions(
 /**
  * @param array<string, ParsedFunction> $functions
  * @param array<string, array<string, int>> $enums
+ * @param list<string> $callbackTypedefs
  */
-function emitFfiContracts(array $functions, array $enums): void
+function emitFfiContracts(array $functions, array $enums, array $callbackTypedefs = []): void
 {
-    writeFile(GEN_DIR . '/FfiFunctions.php', emitFfiFunctionsInterface($functions, $enums));
-    writeFile(ROOT . '/stubs/FFI.php', emitFfiStub($functions, $enums));
+    writeFile(GEN_DIR . '/FfiFunctions.php', emitFfiFunctionsInterface($functions, $enums, $callbackTypedefs));
+    writeFile(ROOT . '/stubs/FFI.php', emitFfiStub($functions, $enums, $callbackTypedefs));
 }
 
 /**
@@ -1669,6 +1692,7 @@ function main(array $annotations): void
 
     $parsedTypes = typeList($rawHeader);
     $parsedFunctions = parseFunctions($cleaned);
+    $parsedCallbackTypedefs = parseCallbackTypedefs($cleaned);
     $parsedEnums = parseEnums($cleaned);
     $parsedDocs = harvestDocs($rawHeader);
     $parsedDocs = applyDocOverrides($parsedDocs, $annotations['doc_overrides']);
@@ -1694,7 +1718,7 @@ function main(array $annotations): void
     ];
 
     removeDirectory(GEN_DIR);
-    emitFfiContracts($parsedFunctions, $parsedEnums);
+    emitFfiContracts($parsedFunctions, $parsedEnums, $parsedCallbackTypedefs);
 
     [$widgetCount, $methodCount, $stubCount] = emitAllWidgets(
         $generatedTypes,

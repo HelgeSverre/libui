@@ -67,6 +67,36 @@ final class TextStyle
         );
     }
 
+    /**
+     * Merge another style's non-null fields on top of this style, preserving
+     * any properties left unset on $override.
+     */
+    public function merge(self $override): self
+    {
+        return new self(
+            family: $override->family ?? $this->family,
+            size: $override->size ?? $this->size,
+            weight: $override->weight ?? $this->weight,
+            italic: $override->italic ?? $this->italic,
+            stretch: $override->stretch ?? $this->stretch,
+            color: $override->color ?? $this->color,
+            background: $override->background ?? $this->background,
+            underline: $override->underline ?? $this->underline,
+        );
+    }
+
+    /** The foreground color as a {@see Color}, or null if unset. */
+    public function colorValue(): ?Color
+    {
+        return $this->color === null ? null : Color::from($this->color);
+    }
+
+    /** The background color as a {@see Color}, or null if unset. */
+    public function backgroundValue(): ?Color
+    {
+        return $this->background === null ? null : Color::from($this->background);
+    }
+
     public function font(): FontDescriptor
     {
         return new FontDescriptor(

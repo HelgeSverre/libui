@@ -13,8 +13,8 @@
 See the [changelog](CHANGELOG.md) for release notes.
 
 <p align="center">
-  <img src="docs/flowfield.png" width="49%" alt="Generative flow field">
-  <img src="docs/markdown.png" width="49%" alt="Markdown editor with live preview">
+  <img src="docs/assets/flowfield.png" width="49%" alt="Generative flow field">
+  <img src="docs/assets/markdown.png" width="49%" alt="Markdown editor with live preview">
 </p>
 
 ## Install
@@ -86,14 +86,14 @@ can discover the API as you type. Prefer a single declarative expression?
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/flowfield.png" alt="Generative flow field"><br><b>Generative art</b> — thousands of streamlines through an animated vector field.</td>
-    <td width="33%"><img src="docs/palette.png" alt="Command palette"><br><b>Command palette</b> — a borderless Raycast-style launcher; fuzzy search + keyboard nav, all custom-drawn.</td>
-    <td width="33%"><img src="docs/monitor.png" alt="System monitor"><br><b>Live dashboard</b> — CPU charts, a gauge and sparklines from real load data.</td>
+    <td width="33%"><img src="docs/assets/flowfield.png" alt="Generative flow field"><br><b>Generative art</b> — thousands of streamlines through an animated vector field.</td>
+    <td width="33%"><img src="docs/assets/palette.png" alt="Command palette"><br><b>Command palette</b> — a borderless Raycast-style launcher; fuzzy search + keyboard nav, all custom-drawn.</td>
+    <td width="33%"><img src="docs/assets/monitor.png" alt="System monitor"><br><b>Live dashboard</b> — CPU charts, a gauge and sparklines from real load data.</td>
   </tr>
   <tr>
-    <td><img src="docs/markdown.png" alt="Markdown editor"><br><b>Markdown editor</b> — a live rich-rendered preview, drawn with the text engine (no web view).</td>
-    <td><img src="docs/colorpicker.png" alt="Colour picker"><br><b>Colour picker</b> — an HSV wheel of arc wedges with a live swatch and hex/RGB readouts.</td>
-    <td><img src="docs/gallery.png" alt="Widget gallery"><br><b>Widgets</b> — tabs, forms, sliders, spinboxes, combos, date &amp; colour pickers.</td>
+    <td><img src="docs/assets/markdown.png" alt="Markdown editor"><br><b>Markdown editor</b> — a live rich-rendered preview, drawn with the text engine (no web view).</td>
+    <td><img src="docs/assets/colorpicker.png" alt="Colour picker"><br><b>Colour picker</b> — an HSV wheel of arc wedges with a live swatch and hex/RGB readouts.</td>
+    <td><img src="docs/assets/gallery.png" alt="Widget gallery"><br><b>Widgets</b> — tabs, forms, sliders, spinboxes, combos, date &amp; colour pickers.</td>
   </tr>
 </table>
 
@@ -103,11 +103,11 @@ see [Development](#development) to run them.
 
 ## Features
 
-- **23 typed widget classes** — windows, boxes, forms, grids, tabs, groups,
+- **Typed widget classes** — windows, boxes, forms, grids, tabs, groups,
   buttons, checkboxes, radio buttons, entries (plain/password/search), multiline
   entries, labels, spinboxes, sliders, progress bars, combos, editable combos,
   date/time pickers, colour & font buttons, separators, menus and menu items.
-- **19 PHP enums + bit-flags** (`Align`, `TextWeight`, `DrawFillMode`, …),
+- **Typed PHP enums + bit-flags** (`Align`, `TextWeight`, `DrawFillMode`, …),
   generated 1:1 from libui's C enums.
 - **Native dialogs** — message boxes, open/save/folder pickers, plus a
   parent-bound `Dialogs` facade so you don't repeat the window on every call.
@@ -130,7 +130,7 @@ see [Development](#development) to run them.
   image columns, row-index click callbacks, **sortable headers**
   (`onHeaderClicked()` + `setSortIndicator()`), and automatic model lifetime.
 - **Images** — `Image::fromPng()` (via GD) or `Image::fromRgba()` for table image
-  columns and area drawing.
+  columns.
 - **Form binding** — input widgets implement `HasValue`, and `Form::values()` /
   `setValues()` read and write a whole form at once, keyed by field label.
 - **App lifecycle** — `App` facade for multi-window apps + an `onShouldQuit()`
@@ -145,7 +145,7 @@ see [Development](#development) to run them.
   libui's native event loop, plus raw `queueMain()`, `timer()`, `onShouldQuit()`.
 - **Clipboard** — `Utils\Clipboard` cross-platform copy/paste (best-effort,
   shells out to the platform tool).
-- **All 299 libui functions callable** — anything without a sugar wrapper is
+- **Full raw libui surface callable** — anything without a sugar wrapper is
   still reachable raw via `Ffi::get()->ui…()`.
 
 ## Async I/O
@@ -168,7 +168,7 @@ is an expression, or a normal `function () { … }` body.)
 Cancellation is lazy: after `Loop::cancel()` the callback never fires again, and
 the native timer stops on its next wake-up. For HTTP requests, drive an async
 HTTP client (ReactPHP, Amp, Guzzle) from a short `Loop::repeat()` tick and
-marshal results back with `Loop::defer()`. See `examples/async_http.php` for a
+marshal results back with `Loop::defer()`. See `examples/async-http.php` for a
 complete example, and the [user guide](docs/GUIDE.md#async--the-event-loop) for
 the full async story.
 
@@ -194,10 +194,11 @@ runtime and calls it through FFI, so there's no extension to compile.
 
 ## Coverage & limits
 
-- **All 299 libui functions** are callable (raw, via `Ffi::get()->ui…()`).
-- **23 of 26 widget types** have typed classes. The other three are hand-written:
-  `uiControl` is the base class, `uiArea` is the drawing adapter, and `uiTable`
-  is the data grid.
+- **Every libui C function** declared in `ui.h` is callable raw via
+  `Ffi::get()->ui…()`.
+- **Generated widget classes** cover every standard libui widget type, while the
+  three structural types are hand-written: `uiControl` is the base class,
+  `uiArea` is the drawing adapter, and `uiTable` is the data grid.
 - Custom drawing covers paths (incl. `line`/`circle`/`arc`/`roundedRect`/bézier
   sugar), solid & gradient brushes with typed `Stop`s, a fluent `StrokeParams`
   builder, `DrawContext` shape helpers, stroking, clipping and transforms;
@@ -237,8 +238,8 @@ pinned to a commit by `LIBUI_REF` in [`build-libui.sh`](build-libui.sh). The for
 carries fixes that aren't upstream yet, each as a reviewable commit:
 
 - color-emoji rendering in Windows custom drawing and native entry controls;
-- custom-chrome / borderless windows (drag handle, corner style, key focus);
-- a `uiAttribute` memory-leak fix (orphaned attributes on equal-value span merges).
+- custom-chrome / borderless windows (drag handle, corner style, key focus, shadow) and mouse-wheel scroll events;
+- a `uiAttribute` memory-leak fix (orphaned attributes on equal-value span merges), plus GTK floating-ref and timer-teardown fixes.
 
 `patches/` keeps these as standalone diffs for history and review; since they're
 already baked into the pinned fork ref, `build-libui.sh` re-applies them as a
@@ -265,6 +266,7 @@ php examples/clock.php      # a timer-animated analogue clock
 php examples/table.php      # a data grid
 php examples/text.php       # attributed text
 php examples/menu.php       # a menubar wired to dialogs
+php examples/async-http.php # non-blocking event-loop timer demo
 ```
 
 ### Composer scripts
@@ -290,15 +292,15 @@ composer docs:api    # regenerate docs/API.md from the public API surface
 
 ### How it's built
 
-A single generator parses libui-ng's `ui.h` (299 functions, ~98% regular naming)
+A single generator parses libui-ng's `ui.h` (whose naming is ~98% regular)
 **once** and emits both the FFI header and the typed OO classes — "one parse,
 three tiers":
 
 ```
 tools/generate.php  ──parses third_party/libui-ng/ui.h──▶
-  src/Native/libui.gen.h      cleaned header, all 299 fns callable   (generated)
-  src/Generated/<Widget>.php   23 typed widget classes               (generated)
-  src/Generated/Enum/*.php      19 PHP enums + Flags/Modifiers        (generated)
+  src/Native/libui.gen.h      cleaned header, all libui fns callable  (generated)
+  src/Generated/<Widget>.php   typed widget classes                   (generated)
+  src/Generated/Enum/*.php      PHP enums + Flags/Modifiers           (generated)
   src/Generated/Ui.php          dialog facade (msgBox, openFile, …)   (generated)
   src/<Widget>.php              hand-editable sugar (extends Generated\<Widget>)
 hand-written runtime + hard subsystems (never regenerated):

@@ -12,9 +12,10 @@ use Libui\Generated\Enum\TextStretch;
 use Libui\Generated\Enum\TextWeight;
 use Libui\Generated\Enum\Underline;
 use Libui\Generated\Enum\UnderlineColor;
+use Libui\Lifecycle;
 
 /**
- * A single text attribute (a family, size, weight, colour, …) built via one of
+ * A single text attribute (a family, size, weight, color, …) built via one of
  * the static factories and applied to a range of an AttributedString.
  *
  * Each factory calls the matching uiNew*Attribute, which returns an owned
@@ -112,7 +113,7 @@ final class Attribute
                 throw new \InvalidArgumentException("Unsupported attribute type: {$type->name}");
         }
         $this->freed = false;
-        \Libui\Lifecycle::registerDrawingResource($this);
+        Lifecycle::registerDrawingResource($this);
     }
 
     public function handle(): \FFI\CData
@@ -183,32 +184,42 @@ final class Attribute
         return new self(AttributeType::Stretch, 0, 0, $stretch);
     }
 
-    public static function color(float $r, float $g, float $b, float $a = 1.0): self
+    /** Text color from a {@see Color}, or from raw 0..1 float channels. */
+    public static function color(Color|float $r, float $g = 0.0, float $b = 0.0, float $a = 1.0): self
     {
+        if ($r instanceof Color) {
+            return new self(AttributeType::Color, 0, 0, $r->r, $r->g, $r->b, $r->a);
+        }
+
         return new self(AttributeType::Color, 0, 0, $r, $g, $b, $a);
     }
 
-    /** Text colour from a {@see Color}. */
+    /** Text color from a {@see Color}. */
     public static function fromColor(Color $color): self
     {
-        return self::color($color->r, $color->g, $color->b, $color->a);
+        return self::color($color);
     }
 
-    /** Colour from a 0xRRGGBB integer (mirrors Brush::rgb). */
+    /** Color from a 0xRRGGBB integer (mirrors Brush::rgb). */
     public static function rgb(int $hex, float $a = 1.0): self
     {
         return self::fromColor(Color::rgb($hex, $a));
     }
 
-    public static function background(float $r, float $g, float $b, float $a = 1.0): self
+    /** Background color from a {@see Color}, or from raw 0..1 float channels. */
+    public static function background(Color|float $r, float $g = 0.0, float $b = 0.0, float $a = 1.0): self
     {
+        if ($r instanceof Color) {
+            return new self(AttributeType::Background, 0, 0, $r->r, $r->g, $r->b, $r->a);
+        }
+
         return new self(AttributeType::Background, 0, 0, $r, $g, $b, $a);
     }
 
-    /** Background colour from a {@see Color}. */
+    /** Background color from a {@see Color}. */
     public static function backgroundFromColor(Color $color): self
     {
-        return self::background($color->r, $color->g, $color->b, $color->a);
+        return self::background($color);
     }
 
     public static function underline(Underline $underline = Underline::Single): self
@@ -216,8 +227,26 @@ final class Attribute
         return new self(AttributeType::Underline, 0, 0, $underline);
     }
 
-    public static function underlineColor(UnderlineColor $color): self
+    public static function underlineColor(UnderlineColor $color, ?Color $customColor = null): self
     {
-        return new self(AttributeType::UnderlineColor, 0, 0, $color);
+        if ($customColor === null) {
+            return new self(AttributeType::UnderlineColor, 0, 0, $color);
+        }
+
+        return new self(
+            AttributeType::UnderlineColor,
+            0,
+            0,
+            $color,
+            $customColor->r,
+            $customColor->g,
+            $customColor->b,
+            $customColor->a,
+        );
+    }
+
+    public static function features(OpenTypeFeatures $features): self
+    {
+        return new self(AttributeType::Features, 0, 0, $features);
     }
 }

@@ -46,14 +46,16 @@ final class Area extends Control
         return new self($delegate, $width, $height);
     }
 
-    public function queueRedrawAll(): void
+    public function queueRedrawAll(): static
     {
         Ffi::get()->uiAreaQueueRedrawAll($this->handle());
+        return $this;
     }
 
-    public function setSize(int $width, int $height): void
+    public function setSize(int $width, int $height): static
     {
         Ffi::get()->uiAreaSetSize($this->handle(), $width, $height);
+        return $this;
     }
 
     /**
@@ -62,9 +64,10 @@ final class Area extends Control
      * Only meaningful on a scrolling Area (one built via {@see Area::scrolling()});
      * on a non-scrolling Area this is a no-op.
      */
-    public function scrollTo(float $x, float $y, float $width, float $height): void
+    public function scrollTo(float $x, float $y, float $width, float $height): static
     {
         Ffi::get()->uiAreaScrollTo($this->handle(), $x, $y, $width, $height);
+        return $this;
     }
 
     /**

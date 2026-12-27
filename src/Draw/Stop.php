@@ -7,7 +7,7 @@ namespace Libui\Draw;
 use Libui\Color;
 
 /**
- * A single gradient colour stop: a position along the gradient (0..1) and a
+ * A single gradient color stop: a position along the gradient (0..1) and a
  * {@see Color}. The typed replacement for hand-built [pos, r, g, b, a] tuples
  * passed to {@see Brush::linearGradient()} / {@see Brush::radialGradient()}.
  *
@@ -16,11 +16,11 @@ use Libui\Color;
  *       Stop::at(1.0, Color::rgb(0x0F172A)),
  *   ]);
  */
-final class Stop
+final readonly class Stop
 {
     public function __construct(
-        public readonly float $pos,
-        public readonly Color $color,
+        public float $pos,
+        public Color $color,
     ) {}
 
     public static function at(float $pos, Color $color): self

@@ -272,7 +272,8 @@ final class EnumCompleteTest extends TestCase
 
     public function testEnumTryFromReturnsNullForInvalidValue(): void
     {
-        $this->assertNull(Align::tryFrom(999));
+        $tryFrom = Align::tryFrom(...);
+        $this->assertNull($tryFrom(999));
     }
 
     public function testEnumCaseCount(): void

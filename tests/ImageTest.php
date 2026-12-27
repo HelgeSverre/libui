@@ -17,8 +17,22 @@ final class ImageTest extends LibuiTestCase
     public function testConstructCreatesHandle(): void
     {
         $image = new Image(16.0, 16.0);
+        $this->assertFalse($image->isFreed());
         $this->assertNotNull($image->handle());
         $image->free();
+        $this->assertTrue($image->isFreed());
+    }
+
+    public function testConstructRejectsNonPositiveOrNonFiniteDimensions(): void
+    {
+        foreach ([[0.0, 4.0], [4.0, 0.0], [-1.0, 4.0], [4.0, -2.0], [\NAN, 4.0], [4.0, \INF]] as [$w, $h]) {
+            try {
+                new Image($w, $h);
+                $this->fail("Expected InvalidArgumentException for {$w}x{$h}");
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
     }
 
     public function testFreeIsIdempotent(): void
@@ -26,6 +40,7 @@ final class ImageTest extends LibuiTestCase
         $image = new Image(8.0, 8.0);
         $image->free();
         $image->free(); // must not throw or double-free
+        $this->assertTrue($image->isFreed());
         $this->assertNull($image->handle());
     }
 
@@ -58,12 +73,30 @@ final class ImageTest extends LibuiTestCase
         Image::fromRgba('', 0, 4);
     }
 
+    public function testAppendReturnsSameInstanceForChaining(): void
+    {
+        $image = new Image(4.0, 4.0);
+        try {
+            $pixels1x = str_repeat("\xFF\x00\x00\xFF", 4 * 4);
+            $pixels2x = str_repeat("\x00\xFF\x00\xFF", 8 * 8);
+
+            $result = $image
+                ->append($pixels1x, 4, 4, 16)
+                ->append($pixels2x, 8, 8, 32);
+
+            $this->assertSame($image, $result);
+            $this->assertFalse($image->isFreed());
+        } finally {
+            $image->free();
+        }
+    }
+
     public function testAppendRejectsFreedImage(): void
     {
         $image = new Image(4.0, 4.0);
         $image->free();
 
-        $this->expectException(\RuntimeException::class);
+        $this->expectException(\LogicException::class);
         $image->append(str_repeat("\x00", 64), 4, 4, 16);
     }
 
@@ -108,6 +141,32 @@ final class ImageTest extends LibuiTestCase
 
         try {
             $image = Image::fromPng($path);
+            $this->assertNotNull($image->handle());
+            $image->free();
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    public function testFromPngDecodesAlphaPixels(): void
+    {
+        if (! \extension_loaded('gd')) {
+            $this->markTestSkipped('GD extension not available');
+        }
+
+        $gd = imagecreatetruecolor(3, 1);
+        imagealphablending($gd, false);
+        imagesavealpha($gd, true);
+        imagesetpixel($gd, 0, 0, (int) imagecolorallocatealpha($gd, 255, 0, 0, 0));
+        imagesetpixel($gd, 1, 0, (int) imagecolorallocatealpha($gd, 0, 255, 0, 64));
+        imagesetpixel($gd, 2, 0, (int) imagecolorallocatealpha($gd, 0, 0, 255, 127));
+
+        $path = tempnam(sys_get_temp_dir(), 'libui_img_alpha_') . '.png';
+        imagepng($gd, $path);
+
+        try {
+            $image = Image::fromPng($path);
+            $this->assertFalse($image->isFreed());
             $this->assertNotNull($image->handle());
             $image->free();
         } finally {

@@ -12,6 +12,14 @@ use Libui\Generated\Enum\Align;
  */
 class Grid extends Generated\Grid
 {
+    public function __construct(bool $padded = false)
+    {
+        parent::__construct();
+        if ($padded) {
+            $this->setPadded(true);
+        }
+    }
+
     /**
      * Friendlier placement over the generated 9-positional-arg append(): spans
      * default to a single cell, the expand flags are real bools, and alignment

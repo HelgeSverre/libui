@@ -46,9 +46,9 @@ final class AppTest extends LibuiTestCase
         $window1 = new Window('Window 1', 100, 100, false);
         $window2 = new Window('Window 2', 100, 100, false);
 
-        $app->window($window1)->window($window2);
+        $result = $app->window($window1)->window($window2);
 
-        $this->assertTrue(true, 'Multiple windows should be registrable');
+        $this->assertSame($app, $result);
     }
 
     public function testAppOnShouldQuitRegistersHandler(): void
@@ -74,11 +74,11 @@ final class AppTest extends LibuiTestCase
         $app = App::new();
         $canQuit = true;
 
-        $app->onShouldQuit(static function () use (&$canQuit): bool {
+        $result = $app->onShouldQuit(static function () use (&$canQuit): bool {
             return $canQuit;
         });
 
-        $this->assertTrue(true, 'Handler with external state should be registrable');
+        $this->assertSame($app, $result);
     }
 
     /**
@@ -91,16 +91,12 @@ final class AppTest extends LibuiTestCase
         $app = App::new();
         $window = new Window('Test App', 100, 100, false);
 
-        $window->onClosing(static function (): bool {
+        $this->assertSame($window, $window->onClosing(static function (): bool {
             Ffi::quit();
             return true;
-        });
+        }));
 
-        $app->window($window);
-
-        // We can verify the app is configured correctly
-        // but we can't run the full loop in a test without it blocking
-        $this->assertTrue(true, 'App should be configured for running');
+        $this->assertSame($app, $app->window($window));
     }
 
     /**
@@ -200,12 +196,13 @@ final class AppTest extends LibuiTestCase
         $window = new Window('Test', 100, 100, false);
         $shouldQuit = true;
 
-        $app->window($window);
-        $app->onShouldQuit(static function () use (&$shouldQuit): bool {
-            return $shouldQuit;
-        });
+        $result = $app
+            ->window($window)
+            ->onShouldQuit(static function () use (&$shouldQuit): bool {
+                return $shouldQuit;
+            });
 
-        $this->assertTrue(true, 'App with shouldQuit handler should be configurable');
+        $this->assertSame($app, $result);
     }
 
     public function testAppWithoutShouldQuitHandlerAllowsQuit(): void
@@ -213,10 +210,8 @@ final class AppTest extends LibuiTestCase
         $app = App::new();
         $window = new Window('Test', 100, 100, false);
 
-        $app->window($window);
         // No onShouldQuit handler - should allow quit by default
-
-        $this->assertTrue(true, 'App without shouldQuit handler should be configurable');
+        $this->assertSame($app, $app->window($window));
     }
 
     public function testAppWithVetoingShouldQuitHandler(): void
@@ -225,12 +220,13 @@ final class AppTest extends LibuiTestCase
         $window = new Window('Test', 100, 100, false);
         $documentSaved = false;
 
-        $app->window($window);
-        $app->onShouldQuit(static function () use (&$documentSaved): bool {
-            return $documentSaved;
-        });
+        $result = $app
+            ->window($window)
+            ->onShouldQuit(static function () use (&$documentSaved): bool {
+                return $documentSaved;
+            });
 
-        $this->assertTrue(true, 'App with vetoing shouldQuit handler should be configurable');
+        $this->assertSame($app, $result);
     }
 
     public function testAppWindowMethodIsFluent(): void
@@ -290,10 +286,8 @@ final class AppTest extends LibuiTestCase
         $window = new Window('Primary', 100, 100, false);
         $secondaryWindow = new Window('Secondary', 100, 100, false);
 
-        $app->window($window)->window($secondaryWindow);
+        $result = $app->window($window)->window($secondaryWindow);
 
-        // The primary window should have an onClosing handler that calls Ffi::quit()
-        // We can't easily verify this without reflection, but we can verify it doesn't error
-        $this->assertTrue(true, 'Primary window should be configured to quit app on close');
+        $this->assertSame($app, $result);
     }
 }

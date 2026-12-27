@@ -4,15 +4,18 @@ declare(strict_types=1);
 
 namespace Libui\Draw\Params;
 
+use Libui\Generated\Enum\ExtKey;
+use Libui\Generated\Flags\Modifiers;
+
 /** A PHP view of uiAreaKeyEvent. */
-final class AreaKeyEvent
+final readonly class AreaKeyEvent
 {
     public function __construct(
-        public readonly int $key, // ASCII code of the key, or 0 for an extended key
-        public readonly int $extKey, // see Generated\Enum\ExtKey
-        public readonly int $modifier, // a modifier pressed by itself (0 otherwise)
-        public readonly int $modifiers, // bitmask of modifiers held
-        public readonly bool $up, // true = key released, false = key pressed
+        public int $key, // ASCII code of the key, or 0 for an extended key
+        public int $extKey, // see Generated\Enum\ExtKey
+        public int $modifier, // a modifier pressed by itself (0 otherwise)
+        public int $modifiers, // bitmask of modifiers held
+        public bool $up, // true = key released, false = key pressed
     ) {}
 
     public static function fromCData(\FFI\CData $e): self
@@ -31,5 +34,17 @@ final class AreaKeyEvent
     public function char(): string
     {
         return $this->key > 0 ? \chr($this->key) : '';
+    }
+
+    /** Whether the given modifier flag (see {@see Modifiers}) was held. */
+    public function hasModifier(int $flag): bool
+    {
+        return Modifiers::has($this->modifiers, $flag);
+    }
+
+    /** The extended key enum case, or null if this event is not an extended key. */
+    public function extKey(): ?ExtKey
+    {
+        return ExtKey::tryFrom($this->extKey);
     }
 }

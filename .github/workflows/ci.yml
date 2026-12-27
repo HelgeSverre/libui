@@ -75,8 +75,11 @@ jobs:
       - name: Regenerate and assert no drift
         run: |
           composer regen
-          git diff --exit-code -- src/Generated src/Native/libui.gen.h \
+          git diff --exit-code -- src/Generated src/Native/libui.gen.h stubs/FFI.php \
             || { echo '::error::Generated files are stale — run composer regen and commit the result.'; exit 1; }
+          composer docs:api
+          git diff --exit-code -- docs/API.md \
+            || { echo '::error::API docs are stale — run composer docs:api and commit the result.'; exit 1; }
 
   native-sanitizers:
     name: native ownership · ASan + UBSan

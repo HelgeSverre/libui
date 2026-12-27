@@ -14,6 +14,15 @@ use Libui\Grid;
  */
 final class GridTest extends LibuiTestCase
 {
+    public function testConstructorPaddedOption(): void
+    {
+        $unpadded = new Grid();
+        $this->assertFalse($unpadded->padded());
+
+        $padded = new Grid(padded: true);
+        $this->assertTrue($padded->padded());
+    }
+
     public function testAppendAtWithDefaults(): void
     {
         $grid = new Grid();

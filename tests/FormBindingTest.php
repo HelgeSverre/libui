@@ -6,6 +6,7 @@ namespace Libui\Tests;
 
 use Libui\Checkbox;
 use Libui\Combobox;
+use Libui\DateTimePicker;
 use Libui\Entry;
 use Libui\Form;
 use Libui\HasValue;
@@ -28,6 +29,7 @@ final class FormBindingTest extends LibuiTestCase
         $this->assertInstanceOf(HasValue::class, new Combobox());
         $this->assertInstanceOf(HasValue::class, new \Libui\RadioButtons());
         $this->assertInstanceOf(HasValue::class, new \Libui\ColorButton());
+        $this->assertInstanceOf(HasValue::class, new DateTimePicker());
     }
 
     public function testEntryValueRoundTrip(): void
@@ -76,5 +78,52 @@ final class FormBindingTest extends LibuiTestCase
         $form->setValues(['Name' => 'Bob', 'Nonexistent' => 'x']); // must not throw
 
         $this->assertSame(['Name' => 'Bob'], $form->values());
+    }
+
+    public function testDateTimePickerHasValueWithDateTimeInterface(): void
+    {
+        $picker = new DateTimePicker();
+        $when = new \DateTimeImmutable('2025-06-15 14:30:45');
+
+        $this->assertSame($picker, $picker->setValue($when));
+        $this->assertSame('2025-06-15 14:30:45', $picker->value()->format('Y-m-d H:i:s'));
+        $this->assertSame('2025-06-15 14:30:45', $picker->getValue()->format('Y-m-d H:i:s'));
+    }
+
+    public function testDateTimePickerSetValueAcceptsString(): void
+    {
+        $picker = new DateTimePicker();
+        $picker->setValue('2026-03-20 09:15:30');
+
+        $this->assertSame('2026-03-20 09:15:30', $picker->value()->format('Y-m-d H:i:s'));
+    }
+
+    public function testDateTimePickerSetValueRejectsNonDateValue(): void
+    {
+        $picker = new DateTimePicker();
+
+        $this->expectException(\InvalidArgumentException::class);
+        $picker->setValue(12345);
+    }
+
+    public function testDateTimePickerSetValueRejectsMalformedString(): void
+    {
+        $picker = new DateTimePicker();
+
+        $this->expectException(\InvalidArgumentException::class);
+        $picker->setValue('not-a-valid-date-xyz');
+    }
+
+    public function testFormBulkBindingSupportsDateTimePicker(): void
+    {
+        $form = new Form();
+        $picker = new DateTimePicker();
+        $form->append('When', $picker);
+
+        $form->setValues(['When' => '2025-07-04 12:00:00']);
+
+        $values = $form->values();
+        $this->assertInstanceOf(\DateTimeImmutable::class, $values['When']);
+        $this->assertSame('2025-07-04 12:00:00', $values['When']->format('Y-m-d H:i:s'));
     }
 }

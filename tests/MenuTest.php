@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Libui\Tests;
 
+use Libui\Control;
 use Libui\Exception\MenuOrderException;
 use Libui\Menu;
 use Libui\MenuItem;
@@ -147,5 +148,109 @@ final class MenuTest extends LibuiTestCase
         });
 
         $this->assertSame($item, $result, 'Binding a throwing handler should not throw');
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testAllMenuAppendMethodsThrowMenuOrderExceptionAfterWindow(): void
+    {
+        $menu = new Menu('File');
+        new Window('Lock', 100, 100, true);
+
+        $calls = [
+            'appendItem' => static fn () => $menu->appendItem('Late'),
+            'appendCheckItem' => static fn () => $menu->appendCheckItem('Late check'),
+            'appendSeparator' => $menu->appendSeparator(...),
+            'appendQuitItem' => $menu->appendQuitItem(...),
+            'appendPreferencesItem' => $menu->appendPreferencesItem(...),
+            'appendAboutItem' => $menu->appendAboutItem(...),
+        ];
+
+        foreach ($calls as $name => $call) {
+            try {
+                $call();
+                $this->fail("Expected MenuOrderException from Menu::{$name}() after Window creation.");
+            } catch (MenuOrderException $e) {
+                $this->assertStringContainsString($name, $e->getMessage());
+            }
+        }
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testQuitItemRejectsOnClickAndOnClicked(): void
+    {
+        $menu = new Menu('App');
+        $quit = $menu->appendQuitItem();
+
+        try {
+            $quit->onClick(static fn () => null);
+            $this->fail('Expected LogicException when calling onClick() on a Quit item.');
+        } catch (\LogicException $e) {
+            $this->assertStringContainsString('App::onShouldQuit()', $e->getMessage());
+            $this->assertStringContainsString('Ffi::onShouldQuit()', $e->getMessage());
+        }
+
+        try {
+            $quit->onClicked(static fn () => null);
+            $this->fail('Expected LogicException when calling onClicked() on a Quit item.');
+        } catch (\LogicException $e) {
+            $this->assertStringContainsString('App::onShouldQuit()', $e->getMessage());
+            $this->assertStringContainsString('Ffi::onShouldQuit()', $e->getMessage());
+        }
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testMenuAppendAvoidsDoubleControlLiveRegistration(): void
+    {
+        $liveProp = new \ReflectionProperty(Control::class, 'live');
+
+        $menu = new Menu('File');
+        /** @var \SplObjectStorage<Control, null> $live */
+        $live = $liveProp->getValue();
+        $countAfterMenu = \count($live);
+
+        $menu->appendItem('Open');
+        $this->assertSame($countAfterMenu + 1, \count($live));
+
+        $menu->appendCheckItem('Wrap');
+        $this->assertSame($countAfterMenu + 2, \count($live));
+
+        $menu->appendPreferencesItem();
+        $this->assertSame($countAfterMenu + 3, \count($live));
+
+        $menu->appendAboutItem();
+        $this->assertSame($countAfterMenu + 4, \count($live));
+
+        $menu->appendQuitItem();
+        $this->assertSame($countAfterMenu + 5, \count($live));
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testPreferencesAndAboutItemsAcceptInlineOnClick(): void
+    {
+        $menu = new Menu('App');
+        $receivedPrefs = null;
+        $receivedAbout = null;
+
+        $prefs = $menu->appendPreferencesItem(static function (MenuItem $item) use (&$receivedPrefs): void {
+            $receivedPrefs = $item;
+        });
+        $callbacksAfterPrefs = Control::retainedCallbacks();
+        $prefsTrampoline = $callbacksAfterPrefs[\count($callbacksAfterPrefs) - 1];
+
+        $about = $menu->appendAboutItem(static function (MenuItem $item) use (&$receivedAbout): void {
+            $receivedAbout = $item;
+        });
+        $callbacksAfterAbout = Control::retainedCallbacks();
+        $aboutTrampoline = $callbacksAfterAbout[\count($callbacksAfterAbout) - 1];
+
+        $prefsTrampoline(null, null, null);
+        $aboutTrampoline(null, null, null);
+
+        $this->assertSame($prefs, $receivedPrefs);
+        $this->assertSame($about, $receivedAbout);
     }
 }

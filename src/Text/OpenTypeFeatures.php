@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Libui\Text;
 
 use Libui\Ffi;
+use Libui\Lifecycle;
 
 /**
  * A bag of OpenType feature tags, wrapping uiOpenTypeFeatures*.
@@ -23,12 +24,30 @@ final class OpenTypeFeatures
 
     private bool $freed = true;
 
+    /**
+     * Mirror of added tag => [tag, value] pairs (keyed with a ':' prefix so PHP
+     * never coerces numeric 4-char tags like '1234' to int keys) so remove()
+     * can avoid an upstream libui-ng bug (common/opentype.c) where
+     * uiOpenTypeFeaturesRemove() swaps memmove's dest/src arguments when
+     * removing a non-final sorted entry.
+     *
+     * @var array<string, array{string, int}>
+     */
+    private array $tags = [];
+
     public function __construct()
     {
         Ffi::assertInitialized();
         $this->otf = Ffi::get()->uiNewOpenTypeFeatures();
         $this->freed = false;
-        \Libui\Lifecycle::registerDrawingResource($this);
+        Lifecycle::registerDrawingResource($this);
+    }
+
+    private static function assertTag(string $tag): void
+    {
+        if (\strlen($tag) !== 4) {
+            throw new \InvalidArgumentException("OpenType feature tag must be exactly 4 characters, got: \"{$tag}\"");
+        }
     }
 
     /**
@@ -36,13 +55,49 @@ final class OpenTypeFeatures
      */
     public function add(string $tag, int $value): static
     {
-        if (\strlen($tag) !== 4) {
-            throw new \InvalidArgumentException("OpenType feature tag must be exactly 4 characters, got: \"{$tag}\"");
-        }
+        self::assertTag($tag);
 
         // PHP's FFI binds a C `char` parameter to a one-character PHP string,
         // not an int — pass the raw bytes.
         Ffi::get()->uiOpenTypeFeaturesAdd($this->handle(), $tag[0], $tag[1], $tag[2], $tag[3], $value);
+        $this->tags[':' . $tag] = [$tag, $value];
+
+        return $this;
+    }
+
+    /**
+     * Remove a previously added feature. $tag must be exactly four characters.
+     */
+    public function remove(string $tag): static
+    {
+        self::assertTag($tag);
+        $handle = $this->handle();
+        $key = ':' . $tag;
+
+        if (! \array_key_exists($key, $this->tags)) {
+            Ffi::get()->uiOpenTypeFeaturesRemove($handle, $tag[0], $tag[1], $tag[2], $tag[3]);
+            return $this;
+        }
+
+        unset($this->tags[$key]);
+
+        // Upstream libui-ng common/opentype.c has swapped memmove(f + 1, f, ...)
+        // when removing any entry other than the last sorted tag. Safe when no
+        // remaining tag sorts after $tag; otherwise rebuild a fresh native bag.
+        $hasLaterTag = array_any($this->tags, static fn (array $entry): bool => \strcmp($entry[0], $tag) > 0);
+
+        if (! $hasLaterTag) {
+            Ffi::get()->uiOpenTypeFeaturesRemove($handle, $tag[0], $tag[1], $tag[2], $tag[3]);
+            return $this;
+        }
+
+        $ffi = Ffi::get();
+        $replacement = $ffi->uiNewOpenTypeFeatures();
+        foreach ($this->tags as [$remainingTag, $value]) {
+            $ffi->uiOpenTypeFeaturesAdd($replacement, $remainingTag[0], $remainingTag[1], $remainingTag[2], $remainingTag[3], $value);
+        }
+        $ffi->uiFreeOpenTypeFeatures($this->otf);
+        $this->otf = $replacement;
 
         return $this;
     }
@@ -53,9 +108,7 @@ final class OpenTypeFeatures
      */
     public function get(string $tag): ?int
     {
-        if (\strlen($tag) !== 4) {
-            throw new \InvalidArgumentException("OpenType feature tag must be exactly 4 characters, got: \"{$tag}\"");
-        }
+        self::assertTag($tag);
 
         $ffi = Ffi::get();
         $out = $ffi->new('uint32_t');

@@ -61,7 +61,7 @@ git -C third_party/libui-ng diff -- windows/drawtext.cpp > patches/windows-color
   If that API or a suitable render target is unavailable, native painting remains.
 - **Verification:** `scripts/windows-entry-color-test.cpp` captures actual
   visible controls. It fails the color checks with the old DLL and passes all
-  14 checks with the patched DLL, including selection, scrolling, masking
+  regression checks with the patched DLL, including selection, scrolling, masking
   enabled after construction, and change callbacks. CI runs it against the
   committed Windows DLL.
 
