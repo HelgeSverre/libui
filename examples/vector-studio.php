@@ -261,10 +261,10 @@ $studio = new class($sansFamily, $monoFamily) extends AreaDelegate {
     public function __construct(string $sansFamily, string $monoFamily)
     {
         $this->fontHudTitle = new FontDescriptor($sansFamily, 12.5, TextWeight::Bold);
-        $this->fontHudMono = new FontDescriptor($monoFamily, 11.5);
+        $this->fontHudMono = new FontDescriptor($monoFamily, 10.5);
         $this->fontCardTitle = new FontDescriptor($sansFamily, 11.0, TextWeight::Bold);
-        $this->fontCardSub = new FontDescriptor($monoFamily, 10.0);
-        $this->fontFooter = new FontDescriptor($sansFamily, 11.0);
+        $this->fontCardSub = new FontDescriptor($monoFamily, 9.2);
+        $this->fontFooter = new FontDescriptor($sansFamily, 10.0);
     }
 
     /** @return list<string> */
@@ -742,7 +742,7 @@ $studio = new class($sansFamily, $monoFamily) extends AreaDelegate {
         }
 
         $ctx->drawString('01  PRISM CARD', $this->fontCardTitle, $t['ink'], $s['x'] + 14.0, $s['y'] + 11.0);
-        $ctx->drawString('Path::rect · fill & stroke', $this->fontCardSub, $t['muted'], $s['x'] + 14.0, $s['y'] + $s['h'] - 22.0);
+        $ctx->drawString('Path::rect · fill/stroke', $this->fontCardSub, $t['muted'], $s['x'] + 14.0, $s['y'] + $s['h'] - 22.0);
     }
 
     /**
@@ -1011,8 +1011,8 @@ $studio = new class($sansFamily, $monoFamily) extends AreaDelegate {
     {
         $x = 16.0;
         $y = 16.0;
-        $w = 376.0;
-        $h = 166.0;
+        $w = 416.0;
+        $h = 164.0;
 
         $ctx->fillRoundedRect($x, $y, $w, $h, 12.0, $brushes['hudBg']);
         $ctx->strokeRoundedRect($x, $y, $w, $h, 12.0, $t['border'], StrokeParams::solid(1.1));
@@ -1076,7 +1076,7 @@ $studio = new class($sansFamily, $monoFamily) extends AreaDelegate {
     {
         $barH = 28.0;
         $y = $h - $barH - 12.0;
-        $barW = min($w - 32.0, 720.0);
+        $barW = min($w - 28.0, 780.0);
         if ($barW < 220.0) {
             return;
         }
@@ -1088,8 +1088,10 @@ $studio = new class($sansFamily, $monoFamily) extends AreaDelegate {
             'Scroll: Zoom · Shift+Scroll: Rotate · Alt+Scroll: Skew · Drag: Pan · Arrows: Nudge · Shift+Click: Theme · R/Esc: Reset',
             $this->fontFooter,
             $t['muted'],
-            $x + 14.0,
-            $y + 6.0,
+            $x + 10.0,
+            $y + 7.0,
+            max(100.0, $barW - 20.0),
+            DrawTextAlign::Center,
         );
     }
 

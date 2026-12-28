@@ -910,13 +910,24 @@ $canvasDelegate = new class($studio, static function (float $draggedWidth) use (
         $ctx->drawText($layout, $textX, $specimenY);
 
         // Dimension callout + OpenType feature pill strip underneath the specimen.
+        // Right-align the pills on the same row when the paper is wide enough so
+        // wider Linux/GTK fonts never collide with the Extents readout; otherwise
+        // stack the pills cleanly on the next row.
         $pillsY = $specimenY + $boxH + 14.0;
         $dimText = sprintf('Extents: %.1f × %.1f pt', $measuredW, $measuredH);
         $ctx->drawString($dimText, $microFont, $palette['accent'], $textX, $pillsY + 3.0);
-        $this->drawOpenTypePills($ctx, $textX + 136.0, $pillsY, $usableW - 136.0, $palette, $badgeFont);
+
+        $pillCount = count($this->studio::OPENTYPE_CATALOG);
+        $pillsTotalW = ($pillCount * 58.0) + (max(0, $pillCount - 1) * 6.0);
+        if (($usableW - $pillsTotalW) >= 190.0) {
+            $this->drawOpenTypePills($ctx, $textX + $usableW - $pillsTotalW, $pillsY, $pillsTotalW, $palette, $badgeFont);
+            $dividerY = $pillsY + 34.0;
+        } else {
+            $this->drawOpenTypePills($ctx, $textX, $pillsY + 24.0, $usableW, $palette, $badgeFont);
+            $dividerY = $pillsY + 56.0;
+        }
 
         // 5. Band 2 — RichText partial TextStyle inheritance panel.
-        $dividerY = $pillsY + 34.0;
         if (($dividerY + 86.0) < $footerY) {
             $ctx->drawLine($textX, $dividerY, $rightMarginX, $dividerY, $palette['divider'], StrokeParams::solid(1.0));
             $this->drawRichTextPanel($ctx, $textX, $dividerY + 14.0, $usableW, $footerY - $dividerY - 24.0, $palette, $labelFont, $microFont);
@@ -1022,7 +1033,7 @@ $canvasDelegate = new class($studio, static function (float $draggedWidth) use (
         FontDescriptor $pillFont,
     ): void {
         $cursorX = $x;
-        $pillW = 54.0;
+        $pillW = 58.0;
         $pillH = 20.0;
         $gap = 6.0;
 

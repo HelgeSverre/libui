@@ -115,9 +115,9 @@ const VIEW_COLUMN_NAMES = [
 
 const DEFAULT_COLUMN_WIDTHS = [
     VIEW_DONE => 48,
-    VIEW_STATUS => 92,
-    VIEW_TITLE => 265,
-    VIEW_DUE_DATE => 102,
+    VIEW_STATUS => 96,
+    VIEW_TITLE => 310,
+    VIEW_DUE_DATE => 106,
     VIEW_PROGRESS => 104,
     VIEW_ACTION => 82,
 ];
@@ -1454,6 +1454,15 @@ $window->setChild($root);
 $applyDefaultWidths();
 $selectRow(5);
 $refreshSummary();
+
+// On GTK3, Table::columnWidth() returns 0 until the window is realized and
+// laid out in the event loop; refresh once after startup so Sprint Summary
+// immediately shows live pixel widths.
+Loop::delay(120, static function () use ($window, $refreshWidthDiagnostics): void {
+    if (! $window->isDestroyed()) {
+        $refreshWidthDiagnostics();
+    }
+});
 
 // Window::run() invokes $afterClose after destroying the window/table and just
 // before Ffi::uninit() — the safe place to free the TableModel and RGBA Images.

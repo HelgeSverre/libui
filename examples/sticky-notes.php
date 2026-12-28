@@ -366,8 +366,9 @@ $deskNotes = new class {
         };
         $onCopy = $this->copyNoteToClipboard(...);
 
-        return new class($snapshot, $onCycleTheme, $onTogglePin, $onCopy) extends AreaDelegate {
-            private const string FONT = 'Helvetica Neue';
+        $sansFamily = self::resolveSansFamily();
+
+        return new class($sansFamily, $snapshot, $onCycleTheme, $onTogglePin, $onCopy) extends AreaDelegate {
             private const float HEADER_HEIGHT = 36.0;
             private const float FOOTER_HEIGHT = 30.0;
             private const float FOLD_SIZE = 22.0;
@@ -404,6 +405,7 @@ $deskNotes = new class {
              * @param \Closure(): void $onCopy
              */
             public function __construct(
+                private readonly string $fontFamily,
                 private readonly \Closure $snapshot,
                 private readonly \Closure $onCycleTheme,
                 private readonly \Closure $onTogglePin,
@@ -438,10 +440,10 @@ $deskNotes = new class {
                 [$pinRect, $copyRect] = $this->headerPillRects($w);
 
                 // Header drag-bar label (clamped cleanly left of action pills).
-                $labelMaxW = max(60.0, $pinRect[0] - 20.0);
+                $labelMaxW = max(60.0, $pinRect[0] - 18.0);
                 $ctx->drawString(
                     self::sanitizeUtf8($state['barLabel']),
-                    new FontDescriptor(self::FONT, 11.5, TextWeight::Medium),
+                    new FontDescriptor($this->fontFamily, 11.0, TextWeight::Medium),
                     $titleColor,
                     12.0,
                     11.0,
@@ -449,7 +451,7 @@ $deskNotes = new class {
                 );
 
                 // Header action pills (Pin/Unpin and Copy).
-                $pillFont = new FontDescriptor(self::FONT, 11.0, TextWeight::Medium);
+                $pillFont = new FontDescriptor($this->fontFamily, 10.5, TextWeight::Medium);
                 $this->drawHeaderPill($ctx, $pinRect, $state['keepAbove'] ? 'Unpin' : 'Pin', $paper, $strip->withAlpha(0.55), $titleColor, $pillFont);
                 $this->drawHeaderPill($ctx, $copyRect, 'Copy', $paper, $strip->withAlpha(0.55), $titleColor, $pillFont);
 
@@ -463,7 +465,7 @@ $deskNotes = new class {
                 $cleanTitle = self::sanitizeUtf8($state['title'] !== '' ? $state['title'] : 'Untitled Note');
                 $ctx->drawString(
                     $cleanTitle,
-                    new FontDescriptor(self::FONT, 16.5, TextWeight::Bold),
+                    new FontDescriptor($this->fontFamily, 16.0, TextWeight::Bold),
                     $titleColor,
                     20.0,
                     $titleY,
@@ -486,7 +488,7 @@ $deskNotes = new class {
                         $ctx->clip($clip);
                         $ctx->drawString(
                             $bodyText,
-                            new FontDescriptor(self::FONT, 13.0),
+                            new FontDescriptor($this->fontFamily, 12.0),
                             $hasBody ? $bodyColor : $muted,
                             20.0,
                             $bodyTop + 2.0,
@@ -498,22 +500,33 @@ $deskNotes = new class {
                     }
                 }
 
-                // Footer bar with live chrome/status summary.
+                // Footer bar with live chrome/status summary (clipped to a single clean row).
                 $footerY = $h - self::FOOTER_HEIGHT;
                 $ctx->fillRect(0.0, $footerY, $w, self::FOOTER_HEIGHT, $badgeBg->withAlpha(0.82));
                 $ctx->fillRect(0.0, $footerY, $w, 1.0, $rule);
 
                 $dotColor = $state['dirty'] ? $strip : $muted;
-                $ctx->fillCircle(14.0, $footerY + (self::FOOTER_HEIGHT / 2.0), 3.5, $dotColor);
+                $ctx->fillCircle(12.0, $footerY + (self::FOOTER_HEIGHT / 2.0), 3.2, $dotColor);
 
-                $ctx->drawString(
-                    self::sanitizeUtf8($state['footer']),
-                    new FontDescriptor(self::FONT, 10.5),
-                    $muted,
-                    24.0,
-                    $footerY + 8.0,
-                    max(60.0, $w - self::FOLD_SIZE - 30.0),
-                );
+                $footerMaxW = max(60.0, $w - self::FOLD_SIZE - 20.0);
+                $ctx->save();
+                $footerClip = new Path();
+                try {
+                    $footerClip->rect(20.0, $footerY + 2.0, $footerMaxW, self::FOOTER_HEIGHT - 4.0);
+                    $footerClip->end();
+                    $ctx->clip($footerClip);
+                    $ctx->drawString(
+                        self::sanitizeUtf8($state['footer']),
+                        new FontDescriptor($this->fontFamily, 8.5),
+                        $muted,
+                        20.0,
+                        $footerY + 8.5,
+                        1000.0,
+                    );
+                } finally {
+                    $footerClip->free();
+                    $ctx->restore();
+                }
 
                 // Decorative folded corner in the bottom-right (click to cycle paper theme).
                 $foldX = $w - self::FOLD_SIZE;
@@ -1206,8 +1219,8 @@ $deskNotes = new class {
         $this->sticky->setTitle($title !== '' ? $title : 'Floating Note');
         $this->canvasBarLabel = match (true) {
             ! $this->titlebarEnabled => 'Titlebar cleared (null)',
-            $this->keepAbove => '⠿  Pinned Note  ·  Drag bar',
-            default => '⠿  Floating Note  ·  Drag bar',
+            $this->keepAbove => '⠿ Pinned Note · Drag bar',
+            default => '⠿ Floating Note · Drag bar',
         };
 
         [$w, $h] = $this->sticky->contentSize();
@@ -1225,7 +1238,7 @@ $deskNotes = new class {
 
         $this->canvasTitle = $title !== '' ? $title : 'Untitled Note';
         $this->canvasBody = $body;
-        $this->canvasFooter = implode('  ·  ', $badges);
+        $this->canvasFooter = implode(' · ', $badges);
         $this->canvas->redraw();
     }
 
@@ -1284,6 +1297,19 @@ $deskNotes = new class {
             WindowCornerStyle::Rounded => 'Rounded',
             WindowCornerStyle::RoundedSmall => 'Rounded Small',
         };
+    }
+
+    private static function resolveSansFamily(): string
+    {
+        try {
+            return FontDescriptor::systemDefault()->family();
+        } catch (\Throwable) {
+            return match (PHP_OS_FAMILY) {
+                'Darwin' => 'Helvetica Neue',
+                'Windows' => 'Segoe UI',
+                default => 'Sans',
+            };
+        }
     }
 };
 
