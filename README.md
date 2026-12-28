@@ -252,21 +252,25 @@ and which you can follow with `composer notarize`). See
 
 ```sh
 # Showcase
-php examples/flowfield.php  # generative flow field (animated)
-php examples/palette.php    # borderless Raycast-style command palette
-php examples/monitor.php    # live system-monitor dashboard
-php examples/markdown.php   # markdown editor + live rendered preview
-php examples/colorpicker.php # an HSV colour wheel + picker
+php examples/flowfield.php      # generative flow field (animated)
+php examples/palette.php        # borderless Raycast-style command palette
+php examples/monitor.php        # live system-monitor dashboard
+php examples/markdown.php       # markdown editor + live rendered preview
+php examples/colorpicker.php    # an HSV colour wheel + picker
+php examples/vector-studio.php  # 2D vector canvas & affine transform studio
+php examples/typography-lab.php # rich typography, OpenType & text-layout lab
+php examples/task-manager.php   # interactive task grid, badges & sprint form
+php examples/sticky-notes.php   # multi-window floating notes & custom chrome
 
 # Basics
-php examples/form.php       # the greeter form
-php examples/gallery.php    # the widget gallery (tabs of controls)
-php examples/canvas.php     # custom 2D drawing — click-drag to paint
-php examples/clock.php      # a timer-animated analogue clock
-php examples/table.php      # a data grid
-php examples/text.php       # attributed text
-php examples/menu.php       # a menubar wired to dialogs
-php examples/async-http.php # non-blocking event-loop timer demo
+php examples/form.php           # the greeter form
+php examples/gallery.php        # the widget gallery (tabs of controls)
+php examples/canvas.php         # custom 2D drawing — click-drag to paint
+php examples/clock.php          # a timer-animated analogue clock
+php examples/table.php          # a data grid
+php examples/text.php           # attributed text
+php examples/menu.php           # a menubar wired to dialogs
+php examples/async-http.php     # non-blocking event-loop timer demo
 ```
 
 ### Composer scripts
