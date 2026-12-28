@@ -47,22 +47,29 @@ $box->append($status);
 
 $window->setChild($box);
 
-$activeTimerId = null;
-$closed = false;
+$state = new class {
+    public ?int $activeTimerId = null;
+    public bool $closed = false;
 
-$window->onClose(static function () use (&$activeTimerId, &$closed): void {
-    $closed = true;
-    if ($activeTimerId !== null) {
-        Loop::cancel($activeTimerId);
-        $activeTimerId = null;
+    public function isClosed(): bool
+    {
+        return $this->closed;
+    }
+};
+
+$window->onClose(static function () use ($state): void {
+    $state->closed = true;
+    if ($state->activeTimerId !== null) {
+        Loop::cancel($state->activeTimerId);
+        $state->activeTimerId = null;
     }
 });
 
 // Simulate a non-blocking HTTP request with periodic progress ticks and a deferred completion callback.
-$button->onClicked(static function () use ($entry, $progress, $status, &$activeTimerId, &$closed): void {
-    if ($activeTimerId !== null) {
-        Loop::cancel($activeTimerId);
-        $activeTimerId = null;
+$button->onClicked(static function () use ($entry, $progress, $status, $state): void {
+    if ($state->activeTimerId !== null) {
+        Loop::cancel($state->activeTimerId);
+        $state->activeTimerId = null;
     }
 
     $url = $entry->text();
@@ -72,8 +79,8 @@ $button->onClicked(static function () use ($entry, $progress, $status, &$activeT
     $progress->setValue(0);
     $status->setText("Connecting to {$url}...");
 
-    $activeTimerId = Loop::repeat(100, static function () use (&$step, $totalSteps, &$activeTimerId, &$closed, $url, $progress, $status): bool {
-        if ($closed) {
+    $state->activeTimerId = Loop::repeat(100, static function () use (&$step, $totalSteps, $state, $url, $progress, $status): bool {
+        if ($state->isClosed()) {
             return false;
         }
 
@@ -86,12 +93,12 @@ $button->onClicked(static function () use ($entry, $progress, $status, &$activeT
             return true;
         }
 
-        $activeTimerId = null;
+        $state->activeTimerId = null;
         $response = 'Mock response from ' . $url;
 
         // Marshal the final UI update onto the next event-loop tick.
-        Loop::defer(static function () use (&$closed, $status, $response): void {
-            if ($closed) {
+        Loop::defer(static function () use ($state, $status, $response): void {
+            if ($state->isClosed()) {
                 return;
             }
             $status->setText('Success! Received ' . strlen($response) . ' bytes');

@@ -225,7 +225,7 @@ $data = $form->values(); // ['Name' => 'Ada', 'Subscribe' => true, 'Age' => 36, 
 ```
 
 `setValues()` ignores unknown labels and non-value controls, so a partial map is
-fine. Each widget keeps its typed accessors (`text()`, `checked()`, `getColor()`, …)
+fine. Each widget keeps its typed accessors (`text()`, `checked()`, `color()`, …)
 — `value()`/`setValue()` are just the uniform layer for binding.
 
 ### Tab — paged container
@@ -335,20 +335,23 @@ bubbling up to a caller, because there is no PHP caller.
 
 ## Dialogs
 
-Dialogs are static methods on the generated `Ui` facade and take a parent window:
+Dialogs are accessed through `Libui\Dialogs`, bound to a parent window via
+`$window->dialogs()` (or `Dialogs::for($window)`):
 
 ```php
-use Libui\Generated\Ui;
+use Libui\Dialogs;
 
-$path = Ui::openFile($window);     // '' if cancelled
-$dir  = Ui::openFolder($window);
-$save = Ui::saveFile($window);
+$dialogs = $window->dialogs(); // or Dialogs::for($window)
 
-Ui::msgBox($window, 'Done', 'The file was saved.');
-Ui::msgBoxError($window, 'Oops', 'Could not write the file.');
+$path = $dialogs->openFile();     // ?string — null if cancelled
+$dir  = $dialogs->openFolder();   // ?string — null if cancelled
+$save = $dialogs->saveFile();     // ?string — null if cancelled
+
+$dialogs->msgBox('Done', 'The file was saved.');
+$dialogs->error('Oops', 'Could not write the file.');
 ```
 
-A cancelled chooser returns an empty string.
+A cancelled file or folder chooser returns `null`.
 
 ---
 
@@ -359,13 +362,12 @@ before the first window** — constructing a `Menu` after a `Window` exists thro
 a `MenuOrderException` instead of silently breaking.
 
 Wire regular, check, Preferences, and About items with
-`onClick(fn (MenuItem $item) => …)` — a clean handler that doesn't leak libui's
-raw window pointer. Note that libui **forbids** `onClick()`/`onClicked()` on a
-Quit item (calling either throws `LogicException`); handle Quit via
-`App::onShouldQuit()` or `Ffi::onShouldQuit()` instead. Pair menu handlers with
-a `Dialogs` facade bound to your window so you don't pass the parent on every
-call (and `openFile()`/`saveFile()` return `null` on cancel, distinct from an
-empty pick):
+`onClicked(fn (MenuItem $item) => …)` (or pass `$onClicked` inline to
+`appendItem()`, `appendCheckItem()`, `appendPreferencesItem()`, or
+`appendAboutItem()`). Note that libui **forbids** `onClicked()` on a Quit item
+(calling it throws `LogicException`); handle Quit via `App::onShouldQuit()` or
+`Ffi::onShouldQuit()` instead. Pair menu handlers with a `Dialogs` facade bound
+to your window so you don't repeat the parent on every call:
 
 ```php
 use Libui\Menu;
@@ -377,13 +379,13 @@ $file = new Menu('File');
 $open = $file->appendItem('Open…');
 $save = $file->appendItem('Save As…');
 $file->appendSeparator();
-$file->appendQuitItem(); // handle quit via App::onShouldQuit(), not onClick()
+$file->appendQuitItem(); // handle quit via App::onShouldQuit(), not onClicked()
 
 // 2. Create the window, then wire item handlers that need it
 $window = new Window('App', 640, 480, hasMenubar: true);
 $dialogs = Dialogs::for($window);
 
-$save->onClick(function () use ($dialogs) {
+$save->onClicked(function () use ($dialogs) {
     $path = $dialogs->saveFile();
     if ($path !== null) {
         $dialogs->msgBox('Saved', $path);
@@ -464,11 +466,11 @@ the binding takes a colour:
 
 ```php
 Brush::color(Color::hex('#312B90'));               // fills
-Attribute::color(Color::rgb(0xE01515));            // text colour (fromColor() also works)
-Attribute::background(Color::white());             // text background (backgroundFromColor() also works)
+Attribute::color(Color::rgb(0xE01515));            // text colour
+Attribute::background(Color::white());             // text background
 $ctx->drawString('Hi', $font, Color::white(), 10, 10);  // also still accepts [r,g,b,a]
 $colorButton->setColor(Color::rgb(0x3380E6));
-$current = $colorButton->getColor();               // returns a Color
+$current = $colorButton->color();                  // returns a Color
 ```
 
 The older float/hex forms (`Brush::solid()`, `Brush::rgb()`, `[r, g, b, a]`
@@ -496,7 +498,7 @@ $delegate = new class extends AreaDelegate {
         // Fill the background.
         $ctx->fillPath(
             Brush::rgb(0x0F172A),
-            fn (Path $path) => $path->addRectangle(0, 0, $p->areaWidth, $p->areaHeight),
+            fn (Path $path) => $path->rect(0, 0, $p->areaWidth, $p->areaHeight),
         );
 
         // A one-line text helper (no AttributedString dance needed):
@@ -543,12 +545,12 @@ Shape & shortcut sugar (all additive — the primitives above still work):
   bézier helpers, so you rarely hand-roll `newFigure`/`lineTo`/`arcTo` sequences.
 - **`DrawContext`** has `fillRect()`, `strokeRect()`, `fillRoundedRect()`,
   `strokeRoundedRect()`, `fillCircle()`, `strokeCircle()`, `drawLine()`, and
-  `drawText()` (alias for `text()`) — shape helpers accept a `Brush` *or* a
-  `Color` directly.
+  `drawText()` — shape helpers accept a `Brush` *or* a `Color` directly.
 - **Gradients** accept typed `Stop`s built from `Color`:
   `Brush::linearGradient($x0, $y0, $x1, $y1, [Stop::at(0.0, Color::rgb(0x312B90)), Stop::at(1.0, Color::rgb(0x0296C3))])`.
-- **`StrokeParams`** has a fluent builder:
-  `StrokeParams::solid(2.0)->cap(DrawLineCap::Round)->join(DrawLineJoin::Round)`.
+- **`StrokeParams`** is immutable with `public readonly` properties and `with…()`
+  builders:
+  `StrokeParams::solid(2.0)->withCap(DrawLineCap::Round)->withJoin(DrawLineJoin::Round)`.
 - **`AreaDelegate::redraw()`** repaints the bound area without you stashing the
   `Area` reference yourself.
 
@@ -565,7 +567,9 @@ $area->scrollTo(0, 800, 400, 300);               // bring a rectangle into view
 ```
 
 `setSize()`, `scrollTo()`, and `queueRedrawAll()` return `$this` for fluent
-chaining; `setSize()` / `scrollTo()` are no-ops on a non-scrolling area.
+chaining. Calling `setSize()` or `scrollTo()` on a non-scrolling area throws
+`LogicException` (and negative or non-finite dimensions throw
+`InvalidArgumentException`).
 
 ### Dragging and resizing the window from an Area
 
@@ -621,9 +625,9 @@ $window->setShadow(true);     // on by default for borderless windows
   buttons/entries inside it keep working. (On macOS the whole window background
   drags; Windows/GTK honor the specific control.)
 - **`setCornerStyle(WindowCornerStyle)` / `cornerStyle(): WindowCornerStyle`**
-  rounds the window (and queries the active preset; `getCornerStyle()` also
-  works). The enum is a preset (`None`/`Rounded`/`RoundedSmall`) so it behaves
-  consistently everywhere — Windows only exposes presets via DWM.
+  rounds the window and queries the active preset. The enum is a preset
+  (`None`/`Rounded`/`RoundedSmall`) so it behaves consistently everywhere —
+  Windows only exposes presets via DWM.
 - **`setShadow(bool)`** restores the drop shadow a borderless window would lose.
 - **`setKeepAbove(bool)` / `keepAbove(): bool`** toggles and queries
   always-on-top window state.
@@ -662,22 +666,22 @@ $font   = new FontDescriptor('Helvetica', 18.0);
 $layout = new TextLayout($string, $font, width: 400.0);
 
 // In an Area's draw():
-$ctx->drawText($layout, 10, 10); // or $ctx->text($layout, 10, 10)
+$ctx->drawText($layout, 10, 10);
 [$w, $h] = $layout->extents();   // measured size after wrapping
 ```
 
 `Attribute` has static builders: `color()`, `rgb(0xRRGGBB)`, `background()`,
 `weight()`, `italic()`, `stretch()`, `size()`, `family()`, `underline()`,
 `underlineColor()`, `features()`. `color()` and `background()` accept either a
-`Color` instance or `($r, $g, $b, $a)` floats (and `fromColor()` /
-`backgroundFromColor()` remain available).
+`Color` instance or `($r, $g, $b, $a)` floats.
 
-`AttributedString` provides `text()` to read the plain UTF-8 string and
-`delete($start, $end)` to remove byte ranges. `TextLayout` supports `setWidth()`,
-`setFont()`, and `setAlign()` (rebuilding the native layout automatically).
+`AttributedString` provides `text()` to read the plain UTF-8 string, `length()`
+for its byte length, and `delete($start, $end)` to remove byte ranges.
+`TextLayout` supports `setWidth()`, `setFont()`, and `setAlign()` (rebuilding
+the native layout automatically).
 
-`AttributedString`, `FontDescriptor`, `TextLayout` and `Attribute` hold native
-memory; they free themselves on destruction, but you can call `free()` explicitly.
+`AttributedString`, `TextLayout`, and `Attribute` hold native memory; they free
+themselves on destruction, or you can call `free()` explicitly.
 See [`examples/text.php`](../examples/text.php) and
 [`examples/markdown.php`](../examples/markdown.php).
 
@@ -697,12 +701,14 @@ $rich = RichText::create(new TextStyle(family: 'Helvetica', size: 16.0))
     ->append('Bold ', new TextStyle(weight: TextWeight::Bold, color: Color::rgb(0x312B90)))
     ->append('and plain.');
 
-[$w, $h] = $rich->measure(width: 400.0); // lay out + measure in one call
-$ctx->text($rich->layout(400.0), 10, 10); // or draw it
+[$w, $h] = $rich->measure(width: 400.0);     // lay out + measure in one call
+$ctx->drawText($rich->layout(400.0), 10, 10); // or draw it
 ```
 
-`TextStyle` is immutable — derive variants with `->with(...)`. `RichText::height()`
-is a shortcut for the measured height (handy for wrapping text in a custom Area).
+`TextStyle` is a `final readonly` value object — derive variants with
+`->with(...)` and read `$style->color` / `$style->background` directly.
+`RichText::height()` is a shortcut for the measured height (handy for wrapping
+text in a custom Area).
 
 ### OpenType features — ligatures, small caps, …
 
@@ -763,17 +769,17 @@ use Libui\TableModelDelegate;
 use Libui\Generated\Enum\TableValueType;
 
 $delegate = new class extends TableModelDelegate {
-    private array $rows = [['Ada', 36], ['Alan', 41]];
+    private array $rows = [['Ada', '36'], ['Alan', '41']];
 
     public function numColumns(): int { return 2; }
     public function numRows(): int    { return count($this->rows); }
 
     public function columnType(int $column): TableValueType
     {
-        return $column === 1 ? TableValueType::Int : TableValueType::String;
+        return TableValueType::String;
     }
 
-    public function cellValue(int $row, int $column): string|int
+    public function cellValue(int $row, int $column): string
     {
         return $this->rows[$row][$column];
     }
@@ -868,7 +874,8 @@ $tile = Image::fromRgba($rgbaBytes, 16, 16);         // raw RGBA, 4 bytes/pixel
 - Pixel data is **copied** into libui synchronously, so the source buffer doesn't
   need to outlive the call. `append()` returns `$this` for chaining multiple
   resolutions (e.g. 1x and 2x HiDPI representations).
-- Call `free()` when done; it's idempotent.
+- Call `free()` when done; it's idempotent. Check `$image->isFreed()` before
+  reusing an image (`handle()` throws `LogicException` once freed).
 
 ---
 
@@ -1002,8 +1009,8 @@ frames; request a repaint with `Area::queueRedrawAll()` instead.
 free themselves on destruction (`__destruct`) and are swept at `Ffi::uninit()`.
 `TableModel` and `Image` stay registered in `Lifecycle` until freed explicitly or
 swept at `Ffi::uninit()` (so they are not GC'd on their own). `FontDescriptor`
-is PHP-owned FFI memory (`free()` is a no-op). For long-running apps that churn
-through many resources, call `free()` explicitly to avoid memory growth.
+is PHP-owned FFI memory and needs no explicit `free()`. For long-running apps
+that churn through many resources, call `free()` explicitly to avoid memory growth.
 
 ### `\FFI` vs `Libui\Ffi`
 The class names collide case-insensitively. In library code `\FFI` (the global) is
@@ -1040,13 +1047,33 @@ explicitly destroying it. These operations detach without destroying the child.
 Destroying a parent destroys and invalidates all descendants. Repeated
 `destroy()` is safe; other methods on destroyed objects throw `LogicException`.
 Menus are owned by libui and cannot be treated as `uiControl` widgets.
-Native owners cannot be cloned.
+`Window::setTitlebar()` requires a live descendant of that window (never another
+`Window`, a `MenuItem`, or an unattached/foreign control); detaching or
+destroying the active titlebar clears the native titlebar automatically.
+Native owners (including `DrawContext`) cannot be cloned.
 
 `Ffi::uninit()` destroys tracked control trees before freeing models, images,
 and drawing resources. Models cannot be explicitly freed while a live table
-still uses them. Drawing contexts are valid only inside their Area draw callback.
+still uses them. `Table` validates model column bounds and matching
+`TableValueType`s when constructing a table with a row background column or
+appending columns (`appendTextColumn()`, `appendImageColumn()`, etc.), and
+checks column/row bounds on widths, sort indicators, selection updates, and
+`TableModel` row notifications before calling libui.
+
+Drawing contexts are valid only inside their Area draw callback, track
+`save()`/`restore()` depth (throwing `LogicException` on unmatched `restore()`
+and unwinding any un-restored saves on callback exit), and reject cloning.
 Finalize a path with `end()` before drawing it, and create a new path to change
-its geometry afterward.
+its geometry afterward. `Brush` gradients require non-empty stops, finite
+coordinates/stops, and a non-negative finite radius; `StrokeParams` requires
+positive finite thickness and miter limit and non-negative finite dash lengths.
+
+Widget and native-boundary invariants are validated in PHP before calling libui:
+`ProgressBar::setValue()` accepts `-1` (indeterminate) or `0..100`, `Slider`
+requires `min !== max`, `Grid` requires positive spans (`xspan > 0`,
+`yspan > 0`), `Menu` allows at most one Quit, Preferences, and About item per
+session, and `MenuItem::checked()`/`setChecked()` apply only to check items.
+Native string parameters reject malformed UTF-8 and embedded NUL bytes.
 
 An attributed string stays alive while a `TextLayout` uses it and cannot be
 freed explicitly until those layouts are freed. `TextLayout::setWidth()`,

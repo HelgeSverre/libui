@@ -82,7 +82,7 @@ $dash = new class($ncpu) extends AreaDelegate {
     /** @var float[][] history for the three mini charts: [1m, 5m, 15m] */
     public array $mini = [[], [], []];
 
-    /** Current snapshot of the three load averages. */
+    /** @var array{float, float, float} Current snapshot of the three load averages. */
     public array $load = [0.0, 0.0, 0.0];
 
     /** Phase for synthesising fake data when sys_getloadavg() is missing. */
@@ -129,7 +129,7 @@ $dash = new class($ncpu) extends AreaDelegate {
         $h = $p->areaHeight;
 
         // Background.
-        $ctx->fillPath(Brush::rgb(BG), static fn (Path $bg) => $bg->addRectangle(0, 0, $w, $h));
+        $ctx->fillPath(Brush::rgb(BG), static fn (Path $bg) => $bg->rect(0, 0, $w, $h));
 
         $pad = 18.0;
         $headerH = 56.0;
@@ -216,8 +216,8 @@ $dash = new class($ncpu) extends AreaDelegate {
     /** Flat panel background with a subtle border. */
     private function panel(DrawContext $ctx, float $x, float $y, float $w, float $h): void
     {
-        $ctx->fillPath(Brush::rgb(PANEL), static fn (Path $p) => $p->addRectangle($x, $y, $w, $h));
-        $stroke = StrokeParams::solid(1.0)->join(DrawLineJoin::Round);
+        $ctx->fillPath(Brush::rgb(PANEL), static fn (Path $p) => $p->rect($x, $y, $w, $h));
+        $stroke = StrokeParams::solid(1.0)->withJoin(DrawLineJoin::Round);
         $ctx->strokePath(Brush::rgb(PANEL_EDGE), $stroke, static fn (Path $p) => $p
             ->newFigure($x + 0.5, $y + 0.5)
             ->lineTo($x + $w - 0.5, $y + 0.5)
@@ -229,6 +229,8 @@ $dash = new class($ncpu) extends AreaDelegate {
     /**
      * Filled-area + line chart of $data inside the given rect.
      * Y is auto-scaled to the data's max (with a small headroom).
+     *
+     * @param float[] $data
      */
     private function lineChart(
         DrawContext $ctx,
@@ -280,9 +282,9 @@ $dash = new class($ncpu) extends AreaDelegate {
         });
 
         // The line itself.
-        $line = StrokeParams::solid(2.0);
-        $line->cap = DrawLineCap::Round;
-        $line->join = DrawLineJoin::Round;
+        $line = StrokeParams::solid(2.0)
+            ->withCap(DrawLineCap::Round)
+            ->withJoin(DrawLineJoin::Round);
         $ctx->strokePath(Brush::rgb($color), $line, static function (Path $p) use ($data, $n, $px, $py): void {
             $p->newFigure($px(0), $py($data[0]));
             for ($i = 1; $i < $n; $i++) {
@@ -293,7 +295,7 @@ $dash = new class($ncpu) extends AreaDelegate {
         // Marker dot on the most recent sample.
         $lx = $px($n - 1);
         $ly = $py($data[$n - 1]);
-        $ctx->fillPath(Brush::rgb($color), static fn (Path $p) => $p->addRectangle($lx - 2.5, $ly - 2.5, 5, 5));
+        $ctx->fillPath(Brush::rgb($color), static fn (Path $p) => $p->rect($lx - 2.5, $ly - 2.5, 5, 5));
     }
 
     /**
@@ -350,8 +352,8 @@ $dash = new class($ncpu) extends AreaDelegate {
         float $thickness,
     ): void {
         $stroke = StrokeParams::solid($thickness)
-            ->cap(DrawLineCap::Round)
-            ->join(DrawLineJoin::Round);
+            ->withCap(DrawLineCap::Round)
+            ->withJoin(DrawLineJoin::Round);
         $ctx->strokePath(
             $brush,
             $stroke,
@@ -388,7 +390,7 @@ $dash = new class($ncpu) extends AreaDelegate {
 
         $font = new FontDescriptor('Helvetica', $size, $weight);
         $layout = new TextLayout($str, $font, $width, $align);
-        $ctx->text($layout, $x, $y);
+        $ctx->drawText($layout, $x, $y);
         $layout->free();
     }
 };

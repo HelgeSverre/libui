@@ -46,29 +46,38 @@ const C_ACCENT = [0.20, 0.78, 0.95];
 
 const C_QUOTE = [0.60, 0.66, 0.74];
 
-/** Split Markdown source into a flat list of typed blocks. */
+/**
+ * Split Markdown source into a flat list of typed blocks.
+ *
+ * @return list<array{type: 'p'|'quote'|'code', text: string}|array{type: 'h', level: int, text: string}|array{type: 'ul', items: list<string>}|array{type: 'hr'}>
+ */
 function parseMarkdown(string $src): array
 {
     $lines = explode("\n", $src);
+    /** @var list<array{type: 'p'|'quote'|'code', text: string}|array{type: 'h', level: int, text: string}|array{type: 'ul', items: list<string>}|array{type: 'hr'}> $blocks */
     $blocks = [];
+    /** @var list<string> $para */
     $para = [];
+    /** @var list<string> $list */
     $list = [];
+    /** @var list<string> $quote */
     $quote = [];
+    /** @var list<string>|null $code */
     $code = null;
 
-    $flushPara = function () use (&$para, &$blocks): void {
+    $flushPara = static function () use (&$para, &$blocks): void {
         if ($para !== []) {
             $blocks[] = ['type' => 'p', 'text' => implode(' ', $para)];
             $para = [];
         }
     };
-    $flushList = function () use (&$list, &$blocks): void {
+    $flushList = static function () use (&$list, &$blocks): void {
         if ($list !== []) {
             $blocks[] = ['type' => 'ul', 'items' => $list];
             $list = [];
         }
     };
-    $flushQuote = function () use (&$quote, &$blocks): void {
+    $flushQuote = static function () use (&$quote, &$blocks): void {
         if ($quote !== []) {
             $blocks[] = ['type' => 'quote', 'text' => implode(' ', $quote)];
             $quote = [];
@@ -125,7 +134,11 @@ function parseMarkdown(string $src): array
     return $blocks;
 }
 
-/** Build an AttributedString from inline Markdown (**bold**, *italic*, `code`). */
+/**
+ * Build an AttributedString from inline Markdown (**bold**, *italic*, `code`).
+ *
+ * @param array{float, float, float} $color
+ */
 function inline(string $text, float $size, array $color, TextWeight $weight = TextWeight::Normal): AttributedString
 {
     $s = new AttributedString();
@@ -147,10 +160,12 @@ function inline(string $text, float $size, array $color, TextWeight $weight = Te
 
 $preview = new class extends AreaDelegate {
     public ?Area $area = null;
+    /** @var list<array{type: 'p'|'quote'|'code', text: string}|array{type: 'h', level: int, text: string}|array{type: 'ul', items: list<string>}|array{type: 'hr'}> */
     public array $blocks = [];
     public float $contentHeight = 0;
     /** The width the area was sized to; a scrolling Area reports areaWidth as 0. */
     private float $contentWidth = 460.0;
+    /** @var array<int, array{y: float, height: float}> */
     private array $blockPositions = [];
 
     public function draw(DrawContext $ctx, AreaDrawParams $p): void
@@ -160,7 +175,7 @@ $preview = new class extends AreaDelegate {
         // the scroll view's (light) background would show through. Paint the
         // background over the clip rect (the region libui is asking us to redraw)
         // and lay text out at the fixed width the area was sized to.
-        $ctx->fillPath(Brush::rgb(0x0F_11_17), static fn (Path $bg) => $bg->addRectangle($p->clipX, $p->clipY, $p->clipWidth, $p->clipHeight));
+        $ctx->fillPath(Brush::rgb(0x0F_11_17), static fn (Path $bg) => $bg->rect($p->clipX, $p->clipY, $p->clipWidth, $p->clipHeight));
 
         $pad = 24.0;
         $x = $pad;
@@ -188,7 +203,7 @@ $preview = new class extends AreaDelegate {
     private function text(DrawContext $ctx, AttributedString $s, FontDescriptor $f, float $x, float $y, float $width): float
     {
         $layout = new TextLayout($s, $f, $width);
-        $ctx->text($layout, $x, $y);
+        $ctx->drawText($layout, $x, $y);
         [, $height] = $layout->extents();
         return $height;
     }
@@ -200,6 +215,7 @@ $preview = new class extends AreaDelegate {
         return $height;
     }
 
+    /** @param array{type: 'p'|'quote'|'code', text: string}|array{type: 'h', level: int, text: string}|array{type: 'ul', items: list<string>}|array{type: 'hr'} $b */
     private function block(DrawContext $ctx, array $b, float $x, float $y, float $width): float
     {
         switch ($b['type']) {
@@ -217,17 +233,17 @@ $preview = new class extends AreaDelegate {
             case 'ul':
                 $f = new FontDescriptor(BODY_FONT, 14.5);
                 foreach ($b['items'] as $item) {
-                    $ctx->fillPath(Brush::solid(...C_ACCENT), static fn (Path $d) => $d->addRectangle($x + 2, $y + 8, 5, 5));
+                    $ctx->fillPath(Brush::solid(...C_ACCENT), static fn (Path $d) => $d->rect($x + 2, $y + 8, 5, 5));
                     $h = $this->text($ctx, inline($item, 14.5, C_BODY), $f, $x + 18, $y, $width - 18);
                     $y += $h + 6;
                 }
                 return $y + 6;
 
             case 'quote':
-                $ctx->fillPath(Brush::solid(...C_ACCENT), static fn (Path $bar) => $bar->addRectangle($x, $y, 3, 0));
+                $ctx->fillPath(Brush::solid(...C_ACCENT), static fn (Path $bar) => $bar->rect($x, $y, 3, 0));
                 $f = new FontDescriptor(BODY_FONT, 14.5, TextWeight::Normal, TextItalic::Italic);
                 $h = $this->text($ctx, inline($b['text'], 14.5, C_QUOTE), $f, $x + 14, $y, $width - 14);
-                $ctx->fillPath(Brush::solid(...C_ACCENT), static fn (Path $bar) => $bar->addRectangle($x, $y, 3, $h));
+                $ctx->fillPath(Brush::solid(...C_ACCENT), static fn (Path $bar) => $bar->rect($x, $y, 3, $h));
                 return $y + $h + 12;
 
             case 'code':
@@ -236,15 +252,14 @@ $preview = new class extends AreaDelegate {
                 $s->append($b['text'], Attribute::size(13.0), Attribute::family(CODE_FONT), Attribute::color(...C_CODE));
                 $layout = new TextLayout($s, $f, $width - 24);
                 [, $h] = $layout->extents();
-                $ctx->fillPath(Brush::rgb(0x16_19_22), static fn (Path $bgp) => $bgp->addRectangle($x, $y, $width, $h + 20));
-                $ctx->text($layout, $x + 12, $y + 10);
+                $ctx->fillPath(Brush::rgb(0x16_19_22), static fn (Path $bgp) => $bgp->rect($x, $y, $width, $h + 20));
+                $ctx->drawText($layout, $x + 12, $y + 10);
                 return $y + $h + 32;
 
             case 'hr':
-                $ctx->fillPath(Brush::rgb(0x2A_2F_3A), static fn (Path $rule) => $rule->addRectangle($x, $y + 6, $width, 1));
+                $ctx->fillPath(Brush::rgb(0x2A_2F_3A), static fn (Path $rule) => $rule->rect($x, $y + 6, $width, 1));
                 return $y + 18;
         }
-        return $y;
     }
 
     public function measureContentHeight(float $width): float
@@ -266,6 +281,7 @@ $preview = new class extends AreaDelegate {
         return $y;
     }
 
+    /** @param array{type: 'p'|'quote'|'code', text: string}|array{type: 'h', level: int, text: string}|array{type: 'ul', items: list<string>}|array{type: 'hr'} $b */
     private function measureBlock(array $b, float $x, float $y, float $width): float
     {
         switch ($b['type']) {
@@ -304,7 +320,6 @@ $preview = new class extends AreaDelegate {
             case 'hr':
                 return $y + 18;
         }
-        return $y;
     }
 };
 

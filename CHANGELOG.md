@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+### Changed
+
+- Standardized typed widget getters on bare-noun names by removing the `get*` prefixes and hiding the raw C out-parameter methods from generated classes: `Window::contentSize()`, `Window::position()`, `Window::cornerStyle()`, `ColorButton::color()`, `FontButton::font()`, and `DateTimePicker::value()`.
+- Unified `MenuItem` click handling on a single `MenuItem::onClicked(callable $cb): static` callback receiving only `MenuItem`, and renamed the optional inline callback parameter on `Menu::appendItem()`, `Menu::appendCheckItem()`, `Menu::appendPreferencesItem()`, and `Menu::appendAboutItem()` from `$onClick` to `$onClicked`.
+- Converted `TextStyle` to a `final readonly` class with typed `public ?Color $color` and `public ?Color $background` properties (constructors and `with()` still accept `Color|array|null`).
+- Made `StrokeParams` immutable with `public readonly` properties and `withThickness()`, `withCap()`, `withJoin()`, `withMiterLimit()`, and `withDashed()` builders (replacing mutable `thickness()`, `cap()`, `join()`, `miterLimit()`, and `dashed()`), and cached its native C struct across draws.
+- Made `Attribute::__construct()` private in favor of its typed static factories, and required explicit `$start` and `$end` byte offsets on `AttributedString::setAttribute()`.
+- Changed `Image::handle()` to return a non-nullable `\FFI\CData` and throw `LogicException` after `free()` (matching `Control`, `TableModel`, and drawing/text owners; check `Image::isFreed()` beforehand).
+- Standardized internal FFI struct marshaling on `@internal toCData()` across `Brush`, `StrokeParams`, `Matrix`, and `FontDescriptor`.
+
+### Fixed
+
+- Validated `Table` model column bounds and matching `TableValueType`s in `Table::__construct()` and every `append*Column()` method to prevent native union type-confusion crashes, guarded `TableModel` `CellValue` exceptions with safe non-`NULL` typed fallbacks on String/Int/Image columns, clamped negative `NumColumns`/`NumRows` returns, and validated column/row bounds across `Table` and `TableModel` row notifications.
+- Prevented `DrawContext` use-after-free and native teardown aborts by forbidding cloning and tracking/unwinding `save()`/`restore()` depth, and validated `Brush` gradient stops/radius, `StrokeParams` thickness/miter/dashes, `FontDescriptor`/`Attribute` sizes, `TextLayout` finite widths, and 4-byte printable ASCII `OpenTypeFeatures` tags.
+- Snapped intermediate OS font weights to the nearest `TextWeight` enum case in `FontDescriptor::fromCData()` and wrapped `FontButton::font()` in `try`/`finally` so `uiFreeFontButtonFont()` always runs on error.
+- Enforced descendant ownership and automatic native titlebar clearing on detach/destroy in `Window::setTitlebar()`, validated `Window::run()` and `App::run()` preconditions before entering `try`/`finally` teardown so failures never uninit an active session, and rejected malformed UTF-8 or embedded NUL bytes on native string inputs via `Ffi::assertUtf8()`.
+- Guarded remaining native abort and crash paths across `ProgressBar::setValue()` (`-1..100`), `Area::setSize()`/`scrollTo()` (scrolling areas and non-negative finite sizes), `Grid::append()`/`insertAt()` (positive spans), `Slider` (`min !== max`), `Menu` (duplicate Quit/Preferences/About items), `MenuItem::checked()`/`setChecked()` (check items only), `Ffi::timer()` (non-negative delay), `Image` 32-bit C `int` bounds, and full exception guarding around `Area` callback marshaling.
+- Fixed a native macOS `uiAttribute` leak in `applyFontAttributes()` (`darwin/attrstr.m` passed `range.length = 0` instead of `n` when stripping temporary combined font attributes), updated `LIBUI_REF` to the patched fork commit, and rebuilt and notarized the universal macOS `lib/darwin/libui.dylib`.
+
+### Removed
+
+- Removed `Libui\Generated\Ui`; use `Libui\Dialogs` (`$window->dialogs()` or `Dialogs::for($window)`) for dialogs and file/folder choosers.
+- Removed deprecated, duplicate, and throw-only methods across widgets, tables, drawing, and text: `Window::getContentSize()`, `Window::getPosition()`, `Window::getCornerStyle()`, `ColorButton::getColor()`, `FontButton::getFont()`, `DateTimePicker::getValue()` (plus raw `DateTimePicker::time()` and `setTime()`), `MenuItem::onClick()`, `MenuItem::fromGenerated()`, `Table::setRowBackground()` (pass `rowBackgroundModelColumn` to the constructor instead), `TableModelDelegate::cellEditable()`, `AttributedString::delete_()` (use `delete()`), `AttributedString::len()` (use `length()`), `TextLayout::extentsCData()` (use `extents()`), `TextStyle::colorValue()` and `backgroundValue()`, `Attribute::fromColor()`, `Attribute::backgroundFromColor()`, `Attribute::getStart()`, and `Attribute::getEnd()`, `Matrix::setIdentity()` (use `reset()`) and `Matrix::addr()`, `FontDescriptor::addr()`, `FontDescriptor::handle()`, and no-op `FontDescriptor::free()`, `Path::addRectangle()` (use `rect()`) and `Path::newFigureWithArc()` (use `arc()`), and `DrawContext::text()` (use `drawText()`).
+
 ## [0.9.0] - 2026-12-28
 
 ### Added

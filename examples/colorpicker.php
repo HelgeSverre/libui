@@ -37,7 +37,11 @@ const FONT = 'Helvetica Neue';
 
 const MONO = 'Menlo';
 
-/** HSV (h 0-360, s/v 0-1) -> [r, g, b] each 0-1. */
+/**
+ * HSV (h 0-360, s/v 0-1) -> [r, g, b] each 0-1.
+ *
+ * @return array{float, float, float}
+ */
 function hsv(float $h, float $s, float $v): array
 {
     $h = fmod($h, 360.0);
@@ -58,7 +62,11 @@ function hsv(float $h, float $s, float $v): array
     return [$r + $m, $g + $m, $b + $m];
 }
 
-/** sRGB (0-1) -> HSL [h 0-360, s 0-1, l 0-1]. */
+/**
+ * sRGB (0-1) -> HSL [h 0-360, s 0-1, l 0-1].
+ *
+ * @return array{float, float, float}
+ */
 function rgbToHsl(float $r, float $g, float $b): array
 {
     $max = max($r, $g, $b);
@@ -78,7 +86,11 @@ function rgbToHsl(float $r, float $g, float $b): array
     return [fmod($h + 360.0, 360.0), $s, $l];
 }
 
-/** sRGB (0-1) -> OKLCH [L 0-1, C, H 0-360]. */
+/**
+ * sRGB (0-1) -> OKLCH [L 0-1, C, H 0-360].
+ *
+ * @return array{float, float, float}
+ */
 function rgbToOklch(float $r, float $g, float $b): array
 {
     $lin = static fn (float $c): float => $c <= 0.040_45 ? $c / 12.92 : (($c + 0.055) / 1.055) ** 2.4;
@@ -149,7 +161,7 @@ $picker = new class extends AreaDelegate {
     {
         $w = $p->areaWidth;
         $h = $p->areaHeight;
-        $ctx->fillPath(Brush::rgb(0x10_12_1A), static fn (Path $bg) => $bg->addRectangle(0, 0, $w, $h));
+        $ctx->fillPath(Brush::rgb(0x10_12_1A), static fn (Path $bg) => $bg->rect(0, 0, $w, $h));
 
         // hue wheel: a fan of solid-hue wedges
         $segments = 72;
@@ -184,14 +196,14 @@ $picker = new class extends AreaDelegate {
                 Stop::at(0.0, Color::rgba($fr, $fg, $fb)),
                 Stop::at(1.0, Color::black()),
             ]),
-            fn (Path $bar) => $bar->addRectangle($this->barX, $this->barY, $this->barW, $this->barH),
+            fn (Path $bar) => $bar->rect($this->barX, $this->barY, $this->barW, $this->barH),
         );
         $vy = $this->barY + ((1 - $this->val) * $this->barH);
-        $ctx->fillPath(Brush::rgb(0xFF_FFFF), fn (Path $vm) => $vm->addRectangle($this->barX - 4, $vy - 1.5, $this->barW + 8, 3));
+        $ctx->fillPath(Brush::rgb(0xFF_FFFF), fn (Path $vm) => $vm->rect($this->barX - 4, $vy - 1.5, $this->barW + 8, 3));
 
         // --- readout panel ---
         [$r, $g, $b] = hsv($this->hue, $this->sat, $this->val);
-        $ctx->fillPath(Brush::solid($r, $g, $b), fn (Path $sw) => $sw->addRectangle($this->px, 56, $this->panelW, 78));
+        $ctx->fillPath(Brush::solid($r, $g, $b), fn (Path $sw) => $sw->rect($this->px, 56, $this->panelW, 78));
         $ctx->drawString('CLICK A VALUE TO COPY', new FontDescriptor(FONT, 11.0), [0.45, 0.5, 0.58], $this->px, 144);
 
         $labelFont = new FontDescriptor(FONT, 11.0, TextWeight::Bold);
@@ -201,7 +213,7 @@ $picker = new class extends AreaDelegate {
             $isCopied = $this->copied === $label;
             $ctx->fillPath(
                 Brush::rgb($isCopied ? 0x13_3A_2E : 0x19_1C_26),
-                fn (Path $row) => $row->addRectangle($this->px, $y, $this->panelW, $this->rowH - 6),
+                fn (Path $row) => $row->rect($this->px, $y, $this->panelW, $this->rowH - 6),
             );
             $ctx->drawString($label, $labelFont, $isCopied ? [0.45, 0.85, 0.55] : [0.5, 0.55, 0.63], $this->px + 10, $y + 5);
             $ctx->drawString(
@@ -214,7 +226,7 @@ $picker = new class extends AreaDelegate {
         }
 
         // random button
-        $ctx->fillPath(Brush::rgb(0x2A_30_40), fn (Path $btn) => $btn->addRectangle($this->px, $this->btnY, $this->panelW, $this->btnH));
+        $ctx->fillPath(Brush::rgb(0x2A_30_40), fn (Path $btn) => $btn->rect($this->px, $this->btnY, $this->panelW, $this->btnH));
         $ctx->drawString('🎲  Random colour', new FontDescriptor(FONT, 14.0, TextWeight::Bold), [0.9, 0.93, 0.98], $this->px + 14, $this->btnY + 8);
     }
 

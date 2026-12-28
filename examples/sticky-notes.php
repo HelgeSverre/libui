@@ -8,14 +8,14 @@ declare(strict_types=1);
  *
  *   • Full Menu + MenuItem API built BEFORE any Window (appendItem,
  *     appendCheckItem, appendPreferencesItem, appendAboutItem with inline
- *     $onClick callbacks, appendSeparator, and appendQuitItem without onClick)
+ *     $onClicked callbacks, appendSeparator, and appendQuitItem without onClicked)
  *   • Multi-window App::new() lifecycle with composed Window::onClosing() veto,
  *     Window::onClose() cleanup, and App::onShouldQuit() guard
  *   • Custom floating window chrome: setBorderless() / borderless(),
  *     setKeepAbove() / keepAbove(), setCornerStyle() / cornerStyle() across
  *     None / Rounded / RoundedSmall, setShadow() / shadow(), live
  *     setTitlebar(?Control) toggle (including clearing with null), and
- *     setContentSize() / getContentSize() size presets
+ *     setContentSize() / contentSize() size presets
  *   • Dialogs::for($window) for msgBox, openFile, saveFile, and error alerts
  *   • Utils\Clipboard::copy() & paste() for round-tripping notes
  *   • Loop::isRunning(), Loop::defer(), and Loop::repeat() driving a live
@@ -247,7 +247,7 @@ $deskNotes = new class {
         $fileMenu->appendPreferencesItem(function (MenuItem $item): void {
             $this->showPreferencesDialog();
         });
-        // Quit must NEVER have onClick()/onClicked() attached; App::onShouldQuit() handles it.
+        // Quit must NEVER have onClicked() attached; App::onShouldQuit() handles it.
         $fileMenu->appendQuitItem();
 
         $editMenu = new Menu('Edit');
@@ -327,8 +327,8 @@ $deskNotes = new class {
         // Automatic screen detection uses CoreGraphics on macOS only.
         if (PHP_OS_FAMILY === 'Darwin') {
             $this->manager->centered();
-            [$mx, $my] = $this->manager->getPosition();
-            [$mw] = $this->manager->getContentSize();
+            [$mx, $my] = $this->manager->position();
+            [$mw] = $this->manager->contentSize();
             $this->sticky->setPosition($mx + $mw + 24, $my);
         }
 
@@ -481,7 +481,7 @@ $deskNotes = new class {
                     $ctx->save();
                     $clip = new Path();
                     try {
-                        $clip->addRectangle(18.0, $bodyTop, max(0.0, $w - 34.0), $bodyHeight);
+                        $clip->rect(18.0, $bodyTop, max(0.0, $w - 34.0), $bodyHeight);
                         $clip->end();
                         $ctx->clip($clip);
                         $ctx->drawString(
@@ -1036,7 +1036,7 @@ $deskNotes = new class {
             return;
         }
         $this->sticky->setContentSize($width, $height);
-        [$actualW, $actualH] = $this->sticky->getContentSize();
+        [$actualW, $actualH] = $this->sticky->contentSize();
         $this->syncStickyView();
         $this->announceDeferred("Resized to {$name} ({$actualW}×{$actualH})");
     }
@@ -1137,7 +1137,7 @@ $deskNotes = new class {
     private function showPreferencesDialog(): void
     {
         $corner = $this->isStickyAlive() ? $this->cornerStyleLabel($this->sticky->cornerStyle()) : 'n/a';
-        $size = $this->isStickyAlive() ? implode('×', $this->sticky->getContentSize()) : 'closed';
+        $size = $this->isStickyAlive() ? implode('×', $this->sticky->contentSize()) : 'closed';
 
         Dialogs::for($this->manager)->msgBox(
             'Floating Desk Notes — Preferences',
@@ -1210,7 +1210,7 @@ $deskNotes = new class {
             default => '⠿  Floating Note  ·  Drag bar',
         };
 
-        [$w, $h] = $this->sticky->getContentSize();
+        [$w, $h] = $this->sticky->contentSize();
         $this->cornerStyle = $this->sticky->cornerStyle();
         $badges = [];
         if ($this->sticky->keepAbove()) {
@@ -1249,7 +1249,7 @@ $deskNotes = new class {
 
         $geometry = 'sticky:closed';
         if (! $this->stickyClosed && ! $this->sticky->isDestroyed()) {
-            [$w, $h] = $this->sticky->getContentSize();
+            [$w, $h] = $this->sticky->contentSize();
             $geometry = "{$w}×{$h}";
         }
 

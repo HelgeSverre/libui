@@ -43,7 +43,7 @@ $field = new class extends AreaDelegate {
         $h = $p->areaHeight;
 
         // near-black background
-        $ctx->fillPath(Brush::rgb(0x05_07_0F), static fn (Path $bg) => $bg->addRectangle(0, 0, $w, $h));
+        $ctx->fillPath(Brush::rgb(0x05_07_0F), static fn (Path $bg) => $bg->rect(0, 0, $w, $h));
 
         $cols = 20;
         $rows = 14;
@@ -62,8 +62,7 @@ $field = new class extends AreaDelegate {
                 $g = 0.27 + ((0.83 - 0.27) * $m);
                 $b = 0.90 + ((0.93 - 0.90) * $m);
 
-                $stroke = StrokeParams::solid(1.3);
-                $stroke->cap = DrawLineCap::Round;
+                $stroke = StrokeParams::solid(1.3)->withCap(DrawLineCap::Round);
 
                 $ctx->strokePath(Brush::solid($r, $g, $b, 0.55), $stroke, function (Path $path) use ($x, $y, $w, $h, $steps, $len): void {
                     $px = $x;

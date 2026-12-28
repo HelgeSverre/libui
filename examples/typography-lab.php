@@ -10,7 +10,7 @@ declare(strict_types=1);
  * - FontDescriptor::systemDefault() and deep-cloned FontDescriptor variants
  * - Declarative layout with Build::window(), hbox(), vbox(), group(), tabs(),
  *   form(), and stretchy()
- * - TextStyle::with(), merge(), colorValue(), backgroundValue() + RichText
+ * - TextStyle::with(), merge(), readonly $color/$background + RichText
  *   partial style inheritance over a base $defaultStyle
  * - Attribute::color(Color), background(Color), underline(),
  *   underlineColor(UnderlineColor::Custom, $color), and features()
@@ -428,7 +428,7 @@ $studio = new class {
         $nextString = new AttributedString();
         $nextString->append($preset['before'], Attribute::color($this->inkColor), Attribute::features($this->features));
 
-        $accentStart = $nextString->len();
+        $accentStart = $nextString->length();
         $nextString->append(
             $preset['accent'],
             Attribute::color($this->accentColor),
@@ -437,7 +437,7 @@ $studio = new class {
             $this->underlineColorAttribute(),
             Attribute::features($this->features),
         );
-        $accentEnd = $nextString->len();
+        $accentEnd = $nextString->length();
 
         $nextString->append($preset['after'], Attribute::color($this->inkColor), Attribute::features($this->features));
 
@@ -461,7 +461,7 @@ $studio = new class {
             return;
         }
 
-        $start = $this->specimen->len();
+        $start = $this->specimen->length();
         $this->specimen->append(
             $snippet,
             Attribute::color($this->accentColor),
@@ -470,7 +470,7 @@ $studio = new class {
             $this->underlineColorAttribute(),
             Attribute::features($this->features),
         );
-        $end = $this->specimen->len();
+        $end = $this->specimen->length();
 
         $this->accentRanges[] = ['start' => $start, 'end' => $end];
         $this->rebuildLayout();
@@ -582,7 +582,7 @@ $studio = new class {
     /** Re-apply active foreground, background, underline, and OpenType attributes to the live string. */
     public function reapplyAllAttributes(): void
     {
-        $length = $this->specimen->len();
+        $length = $this->specimen->length();
         if ($length > 0) {
             $this->specimen->setAttribute(Attribute::color($this->inkColor), 0, $length);
             $this->specimen->setAttribute(Attribute::underline(Underline::None), 0, $length);
@@ -620,7 +620,7 @@ $studio = new class {
 
     /**
      * Build a merged badge TextStyle via TextStyle::with() and TextStyle::merge()
-     * so callers can inspect both colorValue() and backgroundValue().
+     * so callers can inspect both $color and $background directly.
      */
     public function richTextMergedAccentStyle(TextStyle $base): TextStyle
     {
@@ -655,14 +655,14 @@ $studio = new class {
     }
 
     /**
-     * Compute UTF-8 character/byte stats directly from AttributedString::text() and len().
+     * Compute UTF-8 character/byte stats directly from AttributedString::text() and length().
      *
      * @return array{chars: int, bytes: int, delta: int, words: int, lines: int}
      */
     public function utf8Stats(): array
     {
         $plain = $this->specimen->text();
-        $bytes = $this->specimen->len();
+        $bytes = $this->specimen->length();
         $chars = mb_strlen($plain, 'UTF-8');
         $trimmed = trim($plain);
         if ($trimmed === '') {
@@ -754,10 +754,10 @@ $syncAll = static function () use ($studio, $widthValueLabel, $cloneProofLabel, 
     $baseStyle = $studio->richTextDefaultStyle();
     $mergedStyle = $studio->richTextMergedAccentStyle($baseStyle);
     $styleSummaryLabel->setText(sprintf(
-        "Base colorValue(): %s\nMerged colorValue(): %s\nMerged backgroundValue(): %s",
-        formatColorHex($baseStyle->colorValue()),
-        formatColorHex($mergedStyle->colorValue()),
-        formatColorHex($mergedStyle->backgroundValue()),
+        "Base color: %s\nMerged color: %s\nMerged background: %s",
+        formatColorHex($baseStyle->color),
+        formatColorHex($mergedStyle->color),
+        formatColorHex($mergedStyle->background),
     ));
 
     [$extW, $extH] = $studio->layout->extents();
@@ -863,7 +863,7 @@ $canvasDelegate = new class($studio, static function (float $draggedWidth) use (
 
         // Short tick from ruler handle down toward Band 1 (stops above header text).
         $wrapLineX = $textX + $effectiveWrap;
-        $dashedGuide = StrokeParams::solid(1.0)->dashed([4.0, 4.0]);
+        $dashedGuide = StrokeParams::solid(1.0)->withDashed([4.0, 4.0]);
         $ctx->drawLine($wrapLineX, $rulerY + self::RULER_HEIGHT, $wrapLineX, $band1HeaderY - 4.0, $palette['wrapGuide'], $dashedGuide);
 
         $ctx->drawString('SPECIMEN · ATTRIBUTEDSTRING + OPENTYPE', $labelFont, $palette['sectionTitle'], $textX, $band1HeaderY);
@@ -901,7 +901,7 @@ $canvasDelegate = new class($studio, static function (float $draggedWidth) use (
             $boxH + 8.0,
             6.0,
             $palette['guide'],
-            StrokeParams::solid(0.85)->dashed([3.0, 3.0]),
+            StrokeParams::solid(0.85)->withDashed([3.0, 3.0]),
         );
         $ctx->fillRoundedRect($boxX - 4.0, $specimenY - 4.0, $boxW + 8.0, $boxH + 8.0, 6.0, $palette['bboxFill']);
         $ctx->strokeRoundedRect($boxX - 4.0, $specimenY - 4.0, $boxW + 8.0, $boxH + 8.0, 6.0, $palette['bboxStroke'], StrokeParams::solid(1.35));
@@ -1061,16 +1061,16 @@ $canvasDelegate = new class($studio, static function (float $draggedWidth) use (
         $baseStyle = $this->studio->richTextDefaultStyle();
         $mergedStyle = $this->studio->richTextMergedAccentStyle($baseStyle);
 
-        // Read resolved Color objects directly via TextStyle::colorValue() and backgroundValue().
-        $baseInk = $baseStyle->colorValue() ?? $palette['defaultInk'];
-        $mergedInk = $mergedStyle->colorValue() ?? $palette['defaultAccentInk'];
-        $mergedBg = $mergedStyle->backgroundValue() ?? $palette['defaultHighlight'];
+        // Read resolved Color objects directly via TextStyle::$color and $background.
+        $baseInk = $baseStyle->color ?? $palette['defaultInk'];
+        $mergedInk = $mergedStyle->color ?? $palette['defaultAccentInk'];
+        $mergedBg = $mergedStyle->background ?? $palette['defaultHighlight'];
 
         $ctx->drawString('RICHTEXT · PARTIAL STYLE INHERITANCE', $labelFont, $palette['sectionTitle'], $x, $y);
 
-        // Swatch indicators for colorValue() and backgroundValue() on the right of the header.
+        // Swatch indicators for TextStyle::$color and $background on the right of the header.
         $swatchSummary = sprintf(
-            'colorValue %s   bgValue %s',
+            'color %s   bg %s',
             formatColorHex($mergedInk),
             formatColorHex($mergedBg),
         );
@@ -1133,7 +1133,7 @@ $syncFontWidgets = static function () use ($studio, $sizeSpinbox, $weightCombo, 
 };
 
 $fontButton->onChanged(static function () use ($fontButton, $studio, $syncFontWidgets, $syncAll): void {
-    $studio->setBaseFont($fontButton->getFont());
+    $studio->setBaseFont($fontButton->font());
     $syncFontWidgets();
     $syncAll();
 });
@@ -1286,19 +1286,19 @@ $clearOtfBtn->onClicked(static function () use ($studio, $syncOtfCheckboxes, $sy
 });
 
 $inkColorButton->onChanged(static function () use ($inkColorButton, $studio, $syncAll): void {
-    $studio->inkColor = $inkColorButton->getColor();
+    $studio->inkColor = $inkColorButton->color();
     $studio->reapplyAllAttributes();
     $syncAll();
 });
 
 $accentColorButton->onChanged(static function () use ($accentColorButton, $studio, $syncAll): void {
-    $studio->accentColor = $accentColorButton->getColor();
+    $studio->accentColor = $accentColorButton->color();
     $studio->reapplyAllAttributes();
     $syncAll();
 });
 
 $highlightColorButton->onChanged(static function () use ($highlightColorButton, $studio, $syncAll): void {
-    $studio->highlightColor = $highlightColorButton->getColor();
+    $studio->highlightColor = $highlightColorButton->color();
     $studio->reapplyAllAttributes();
     $syncAll();
 });
@@ -1332,7 +1332,7 @@ $underlineToneCombo->onSelected(static function () use ($underlineToneCombo, $st
 });
 
 $underlineColorButton->onChanged(static function () use ($underlineColorButton, $underlineToneCombo, $studio, $syncAll): void {
-    $studio->underlineColor = $underlineColorButton->getColor();
+    $studio->underlineColor = $underlineColorButton->color();
     $studio->underlineColorMode = UnderlineColor::Custom;
     $underlineToneCombo->setSelected(0);
     $studio->reapplyAllAttributes();

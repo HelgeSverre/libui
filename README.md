@@ -109,15 +109,15 @@ see [Development](#development) to run them.
   date/time pickers, colour & font buttons, separators, menus and menu items.
 - **Typed PHP enums + bit-flags** (`Align`, `TextWeight`, `DrawFillMode`, …),
   generated 1:1 from libui's C enums.
-- **Native dialogs** — message boxes, open/save/folder pickers, plus a
-  parent-bound `Dialogs` facade so you don't repeat the window on every call.
+- **Native dialogs** — message boxes, open/save/folder pickers via the
+  parent-bound `Dialogs` facade (`$window->dialogs()` or `Dialogs::for($window)`).
 - **Safe menus** — a `Menu` builder that enforces libui's "menus before the first
-  window" rule (throws instead of silently breaking) and clean `onClick()` handlers.
+  window" rule (throws instead of silently breaking) and clean `onClicked()` handlers.
 - **Typed colours** — one `Color` value type (`Color::rgb(0x312B90)`, `::hex()`,
   `::rgba()`, `::rgb255()`, named) accepted across brushes, text and colour buttons.
 - **Custom 2D drawing** — vector `Path`s (with `line`/`circle`/`arc`/`roundedRect`
-  sugar), solid/gradient `Brush`es with typed `Stop`s, a fluent `StrokeParams`
-  builder, affine `Matrix`, clipping, and `DrawContext` fill/stroke shape helpers.
+  sugar), solid/gradient `Brush`es with typed `Stop`s, immutable `StrokeParams`
+  (`withCap()`, `withJoin()`, `withDashed()`, …), affine `Matrix`, clipping, and `DrawContext` fill/stroke shape helpers.
   `Area`s also support `scrollTo()` and `beginUserWindowMove()`/`beginUserWindowResize()`
   for scrollable canvases and borderless window dragging.
 - **Attributed text** — `AttributedString` with per-range colour/weight/italic/
@@ -135,7 +135,7 @@ see [Development](#development) to run them.
   `setValues()` read and write a whole form at once, keyed by field label.
 - **App lifecycle** — `App` facade for multi-window apps + an `onShouldQuit()`
   handler, or `Window::run()` for one-call single-window apps. Windows also expose
-  `getContentSize()` and `getPosition()`.
+  `contentSize()` and `position()`.
 - **Declarative layout** — a `Build` facade (`Build::vbox()`, `hbox()`, `form()`,
   `window()`, `stretchy()`) composes a whole layout in one expression when you
   prefer that over chained setters.
@@ -200,14 +200,14 @@ runtime and calls it through FFI, so there's no extension to compile.
   three structural types are hand-written: `uiControl` is the base class,
   `uiArea` is the drawing adapter, and `uiTable` is the data grid.
 - Custom drawing covers paths (incl. `line`/`circle`/`arc`/`roundedRect`/bézier
-  sugar), solid & gradient brushes with typed `Stop`s, a fluent `StrokeParams`
-  builder, `DrawContext` shape helpers, stroking, clipping and transforms;
+  sugar), solid & gradient brushes with typed `Stop`s, immutable `StrokeParams`,
+  `DrawContext` shape helpers, stroking, clipping and transforms;
   attributed text has a full sugar layer.
 - `Image` has a sugar class (`fromPng`/`fromRgba`); tables (factories, typed
   columns, row-index callbacks, automatic model lifetime), the `App`/`Loop`
   lifecycle, menus/dialogs, and `Clipboard` all have typed helpers too.
 - Still raw-only (no sugar yet): OpenGL areas, and a synchronous yes/no `confirm()`
-  dialog (libui has no native modal — use `Ui::msgBox` or a custom window).
+  dialog (libui has no native modal — use `Dialogs::for($window)->msgBox()` or a custom window).
 
 See the **[user guide](docs/GUIDE.md)** for a task-by-task walkthrough and the
 gotchas (FFI lifetime, callback retention, string ownership, table teardown).
@@ -305,10 +305,10 @@ tools/generate.php  ──parses third_party/libui-ng/ui.h──▶
   src/Native/libui.gen.h      cleaned header, all libui fns callable  (generated)
   src/Generated/<Widget>.php   typed widget classes                   (generated)
   src/Generated/Enum/*.php      PHP enums + Flags/Modifiers           (generated)
-  src/Generated/Ui.php          dialog facade (msgBox, openFile, …)   (generated)
   src/<Widget>.php              hand-editable sugar (extends Generated\<Widget>)
 hand-written runtime + hard subsystems (never regenerated):
   src/Ffi.php  src/Control.php           singleton FFI, base class, callback retention
+  src/Dialogs.php src/App.php src/Loop.php  dialogs, lifecycle, and event-loop helpers
   src/Area.php src/Draw/*  src/Text/*    custom-draw surface + paths/brushes/text
   src/Table.php src/TableModel*.php       data grid (uiTableModelHandler vtable)
 ```

@@ -37,7 +37,7 @@ $delegate = new class extends AreaDelegate {
         $h = $p->areaHeight;
 
         // dark background
-        $ctx->fillPath(Brush::rgb(0x0F_172A), static fn (Path $p) => $p->addRectangle(0, 0, $w, $h));
+        $ctx->fillPath(Brush::rgb(0x0F_172A), static fn (Path $p) => $p->rect(0, 0, $w, $h));
 
         $cx = $w / 2;
         $cy = $h / 2;
@@ -70,7 +70,7 @@ $delegate = new class extends AreaDelegate {
             ->lineTo($cx + (cos($angle2) * $radius * 0.55), $cy + (sin($angle2) * $radius * 0.55)));
 
         // center hub
-        $ctx->fillPath(Brush::rgb(0xFF_FFFF), static fn (Path $p) => $p->addRectangle($cx - 4, $cy - 4, 8, 8));
+        $ctx->fillPath(Brush::rgb(0xFF_FFFF), static fn (Path $p) => $p->rect($cx - 4, $cy - 4, 8, 8));
     }
 };
 

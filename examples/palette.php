@@ -85,6 +85,7 @@ function calcEval(string $s): ?float
     $tok = $m[0];
     $pos = 0;
 
+    /** @var (\Closure(): ?float)|null $expr */
     $expr = null;
     $factor = function () use (&$tok, &$pos, &$expr, &$factor): ?float {
         $t = $tok[$pos] ?? null;
@@ -95,6 +96,9 @@ function calcEval(string $s): ?float
         }
         if ($t === '(') {
             $pos++;
+            if ($expr === null) {
+                return null;
+            }
             $v = $expr();
             if (($tok[$pos] ?? null) !== ')') {
                 return null;

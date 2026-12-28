@@ -39,7 +39,7 @@ $delegate = new class extends AreaDelegate {
         $h = $p->areaHeight;
 
         // Light background rectangle behind the text.
-        $ctx->fillPath(Brush::rgb(0xF8_FAFC), static fn (Path $p) => $p->addRectangle(0, 0, $w, $h));
+        $ctx->fillPath(Brush::rgb(0xF8_FAFC), static fn (Path $p) => $p->rect(0, 0, $w, $h));
 
         // Build a multi-styled paragraph. Each append() applies its attributes
         // to exactly the span just added.
@@ -64,7 +64,7 @@ $delegate = new class extends AreaDelegate {
         $font = new FontDescriptor('Georgia', 18.0);
 
         $layout = new TextLayout($string, $font, max(1.0, $w - 24.0), DrawTextAlign::Left);
-        $ctx->text($layout, 12, 12);
+        $ctx->drawText($layout, 12, 12);
         $layout->free();
     }
 };

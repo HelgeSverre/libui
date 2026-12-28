@@ -14,7 +14,7 @@ declare(strict_types=1);
  *                    quadTo(), and bezierThrough()
  *   • Brush        — linearGradient() & radialGradient() with typed Stop::at(),
  *                    cached as immutable Brush instances and reused across frames
- *   • StrokeParams — fluent solid & dashed strokes with custom dash patterns,
+ *   • StrokeParams — immutable solid & dashed strokes with custom dash patterns,
  *                    line caps, and line joins
  *   • Matrix       — live translate(), rotateAround(), scaleAround(), skew(),
  *                    invertible(), transformPoint(), transformSize(), and safe
@@ -459,7 +459,7 @@ $studio = new class($sansFamily, $monoFamily) extends AreaDelegate {
         return $this->viewportGlow;
     }
 
-    /** Build the active fluent StrokeParams matching the sidebar settings. */
+    /** Build the active immutable StrokeParams matching the sidebar settings. */
     private function activeStroke(?float $thicknessOverride = null, float $phase = 0.0): StrokeParams
     {
         [$cap, $join] = match ($this->capJoinIndex) {
@@ -476,11 +476,11 @@ $studio = new class($sansFamily, $monoFamily) extends AreaDelegate {
         };
 
         $stroke = StrokeParams::solid($thicknessOverride ?? $this->strokeWidth)
-            ->cap($cap)
-            ->join($join)
-            ->miterLimit(6.0);
+            ->withCap($cap)
+            ->withJoin($join)
+            ->withMiterLimit(6.0);
 
-        return $dashes === [] ? $stroke : $stroke->dashed($dashes, $phase);
+        return $dashes === [] ? $stroke : $stroke->withDashed($dashes, $phase);
     }
 
     /**
@@ -675,7 +675,7 @@ $studio = new class($sansFamily, $monoFamily) extends AreaDelegate {
         $halfH = self::ARTBOARD_H * 0.5;
 
         // Outer dashed bleed boundary using strokeRoundedRect() + custom StrokeParams
-        $bleedStroke = StrokeParams::solid(1.0)->cap(DrawLineCap::Round)->dashed([6.0, 6.0]);
+        $bleedStroke = StrokeParams::solid(1.0)->withCap(DrawLineCap::Round)->withDashed([6.0, 6.0]);
         $ctx->strokeRoundedRect(-$halfW - 10.0, -$halfH - 10.0, self::ARTBOARD_W + 20.0, self::ARTBOARD_H + 20.0, 22.0, $t['border']->withAlpha(0.7), $bleedStroke);
 
         // Main artboard surface using cached linearGradient Brush
@@ -684,7 +684,7 @@ $studio = new class($sansFamily, $monoFamily) extends AreaDelegate {
 
         // Local coordinate axes across the artboard
         if ($this->showGrid) {
-            $axisStroke = StrokeParams::solid(1.0)->dashed([4.0, 4.0]);
+            $axisStroke = StrokeParams::solid(1.0)->withDashed([4.0, 4.0]);
             $axisColor = $t['muted']->withAlpha(0.32);
             $ctx->drawLine(-$halfW + 14.0, 0.0, $halfW - 14.0, 0.0, $axisColor, $axisStroke);
             $ctx->drawLine(0.0, -$halfH + 14.0, 0.0, $halfH - 14.0, $axisColor, $axisStroke);
@@ -694,7 +694,7 @@ $studio = new class($sansFamily, $monoFamily) extends AreaDelegate {
         $tick = 10.0;
         $pad = 16.0;
         $markColor = $t['accent1']->withAlpha(0.5);
-        $markStroke = StrokeParams::solid(1.2)->cap(DrawLineCap::Square);
+        $markStroke = StrokeParams::solid(1.2)->withCap(DrawLineCap::Square);
         foreach ([[-1, -1], [1, -1], [-1, 1], [1, 1]] as [$sx, $sy]) {
             $cx = $sx * ($halfW + $pad);
             $cy = $sy * ($halfH + $pad);
@@ -778,7 +778,7 @@ $studio = new class($sansFamily, $monoFamily) extends AreaDelegate {
         }
 
         // Swept arc gauge around the core via Path::arc() + strokePath(Brush)
-        $arcStroke = StrokeParams::solid($this->strokeWidth + 1.2)->cap(DrawLineCap::Round);
+        $arcStroke = StrokeParams::solid($this->strokeWidth + 1.2)->withCap(DrawLineCap::Round);
         $ctx->strokePath($brushes['arcStroke'], $arcStroke, static fn (Path $p) => $p->arc($cx, $cy, 30.0, -\M_PI * 0.78, \M_PI * 1.42));
 
         $ctx->drawString('02  RADIAL LENS', $this->fontCardTitle, $t['ink'], $s['x'] + 14.0, $s['y'] + 11.0);
@@ -804,7 +804,7 @@ $studio = new class($sansFamily, $monoFamily) extends AreaDelegate {
         [$x1, $y1] = [-44.0, 64.0];
 
         // Soft ambient glow under the cubic Bézier
-        $glowStroke = StrokeParams::solid($this->strokeWidth + 6.0)->cap(DrawLineCap::Round);
+        $glowStroke = StrokeParams::solid($this->strokeWidth + 6.0)->withCap(DrawLineCap::Round);
         $ctx->strokePath(
             $t['accent2']->withAlpha(0.22),
             $glowStroke,
@@ -819,7 +819,7 @@ $studio = new class($sansFamily, $monoFamily) extends AreaDelegate {
         );
 
         if ($this->showHandles) {
-            $tangentStroke = StrokeParams::solid(1.0)->dashed([3.0, 3.0]);
+            $tangentStroke = StrokeParams::solid(1.0)->withDashed([3.0, 3.0]);
             $ctx->drawLine($x0, $y0, $c1x, $c1y, $t['muted'], $tangentStroke);
             $ctx->drawLine($x1, $y1, $c2x, $c2y, $t['muted'], $tangentStroke);
 
@@ -876,7 +876,7 @@ $studio = new class($sansFamily, $monoFamily) extends AreaDelegate {
         }
 
         if ($this->showHandles) {
-            $hullStroke = StrokeParams::solid(1.0)->dashed([3.0, 3.0]);
+            $hullStroke = StrokeParams::solid(1.0)->withDashed([3.0, 3.0]);
             $ctx->drawLine(40.0, 118.0, 84.0, 56.0, $t['muted'], $hullStroke);
             $ctx->drawLine(84.0, 56.0, 127.0, 92.0, $t['muted'], $hullStroke);
             $ctx->drawLine(127.0, 92.0, 170.0, 124.0, $t['muted'], $hullStroke);
@@ -905,8 +905,8 @@ $studio = new class($sansFamily, $monoFamily) extends AreaDelegate {
         $ctx->fillPath($t['panel'], static fn (Path $p) => $p->circle(0.0, 0.0, 32.0));
         $ctx->strokePath($t['border'], StrokeParams::solid(1.2), static fn (Path $p) => $p->circle(0.0, 0.0, 32.0));
 
-        $arcMain = StrokeParams::solid(3.0)->cap(DrawLineCap::Round);
-        $arcSub = StrokeParams::solid(2.2)->cap(DrawLineCap::Round);
+        $arcMain = StrokeParams::solid(3.0)->withCap(DrawLineCap::Round);
+        $arcSub = StrokeParams::solid(2.2)->withCap(DrawLineCap::Round);
         $ctx->strokePath($t['accent1'], $arcMain, static fn (Path $p) => $p->arc(0.0, 0.0, 23.0, -\M_PI * 0.65, \M_PI * 1.15));
         $ctx->strokePath($t['accent3'], $arcSub, static fn (Path $p) => $p->arc(0.0, 0.0, 23.0, \M_PI * 0.68, \M_PI * 0.48));
 
@@ -928,7 +928,7 @@ $studio = new class($sansFamily, $monoFamily) extends AreaDelegate {
                 $ctx,
                 $this->shapes[$this->hoveredId],
                 $t['highlight']->withAlpha(0.72),
-                StrokeParams::solid(1.8)->cap(DrawLineCap::Round)->dashed([5.0, 4.0]),
+                StrokeParams::solid(1.8)->withCap(DrawLineCap::Round)->withDashed([5.0, 4.0]),
                 5.0,
             );
         }
@@ -939,7 +939,7 @@ $studio = new class($sansFamily, $monoFamily) extends AreaDelegate {
                 $ctx,
                 $selected,
                 $t['accent1'],
-                StrokeParams::solid(2.2)->cap(DrawLineCap::Round),
+                StrokeParams::solid(2.2)->withCap(DrawLineCap::Round),
                 6.0,
             );
         }
@@ -995,7 +995,7 @@ $studio = new class($sansFamily, $monoFamily) extends AreaDelegate {
         [$px, $py] = $this->activePivot();
         [$sx, $sy] = $matrix->transformPoint($px, $py);
 
-        $ringStroke = StrokeParams::solid(1.4)->cap(DrawLineCap::Round)->dashed([3.0, 3.0]);
+        $ringStroke = StrokeParams::solid(1.4)->withCap(DrawLineCap::Round)->withDashed([3.0, 3.0]);
         $ctx->strokePath($t['accent3']->withAlpha(0.85), $ringStroke, static fn (Path $p) => $p->circle($sx, $sy, 9.0));
         $ctx->fillPath($t['accent3'], static fn (Path $p) => $p->circle($sx, $sy, 2.4));
     }

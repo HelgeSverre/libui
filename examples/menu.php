@@ -57,23 +57,23 @@ $window->setChild($box);
 
 // --- 3. Wire the menu items ----------------------------------------------
 //
-// onClick() hides libui's raw uiWindow* 2nd arg, handing your handler only the
+// onClicked() hides libui's raw uiWindow* 2nd arg, handing your handler only the
 // typed MenuItem. Window::dialogs() binds a Dialogs facade to this window, so
 // you never repeat $parent and file choosers return ?string (null on cancel).
 
 $dialogs = $window->dialogs();
 
-$open->onClick(function (MenuItem $item) use ($dialogs): void {
+$open->onClicked(function (MenuItem $item) use ($dialogs): void {
     $path = $dialogs->openFile();
     if ($path !== null) {
         $dialogs->msgBox('You picked', $path);
     }
 });
 
-$about->onClick(fn (MenuItem $item) => $dialogs->msgBox('About', 'PHP libui menu demo'));
+$about->onClicked(fn (MenuItem $item) => $dialogs->msgBox('About', 'PHP libui menu demo'));
 
-foreach (['Cut' => $cut, 'Copy' => $copy, 'Paste' => $paste] as $name => $entry) {
-    $entry->onClick(function (MenuItem $item) use ($name): void {
+foreach (['Cut' => $cut, 'Copy' => $copy, 'Paste' => $paste] as $entry) {
+    $entry->onClicked(function (MenuItem $item): void {
         // wire your edit actions here
     });
 }

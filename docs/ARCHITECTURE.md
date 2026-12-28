@@ -53,7 +53,6 @@ third_party/libui-ng/ui.h
   │   src/Generated/<Widget>.php   typed widget classes                 │
   │   src/Generated/Enum/*.php     backed enums                         │
   │   src/Generated/Flags/*.php    bit-flag const classes (uiModifiers) │
-  │   src/Generated/Ui.php         dialog/free-function facade          │
   ├─────────────────────────────────────────────────────────────────────┤
   │ TIER 2 — hand-written runtime + hard subsystems (never regenerated) │
   │   src/Ffi.php  src/Control.php src/Lifecycle.php  runtime/ownership │
@@ -74,9 +73,9 @@ third_party/libui-ng/ui.h
   `Ffi::get()->uiSomething(...)`.
 
 - **Tier 1** (`src/Generated/**`) is the mechanical OO layer: one class per
-  widget, one PHP enum per C enum, one facade for the free functions (dialogs).
-  Every file carries a `DO NOT EDIT` header — the generator rewrites them
-  wholesale on each `composer regen`.
+  widget, and one PHP enum per C enum (plus bit-flag classes). Every file
+  carries a `DO NOT EDIT` header — the generator rewrites them wholesale on
+  each `composer regen`.
 
 - **Tier 2** is everything a parser can't infer: the FFI runtime
   (`Ffi`, `Control`), the public sugar classes (`Libui\Button extends
@@ -148,9 +147,9 @@ first matters: `uiEditableComboboxText` must bind to `EditableCombobox`, not
 `Combobox`; `uiMenuItemAppend...` to `MenuItem`, not `Menu`.
 
 Functions that match no widget (`uiMsgBox`, `uiOpenFile`, `uiMain`, `uiTimer`,
-`uiDraw*`, `uiNew*Attribute`, …) are "free functions". A curated subset of them
-(the dialogs) is emitted onto the static `Generated\Ui` facade; the rest stay
-raw-callable through `Ffi::get()`.
+`uiDraw*`, `uiNew*Attribute`, …) are "free functions". They stay raw-callable
+through `Ffi::get()`, while hand-written Tier 2 facades (`Dialogs`, `Loop`,
+`Draw\*`, `Text\*`) wrap the ones that benefit from a typed API.
 
 ### 3.4 The convention → method mapping
 
@@ -205,27 +204,24 @@ gets wrong, the fix usually belongs here, not in generated output.
   - `uiEntry` → plain + `Entry::password()` + `Entry::search()`
   - `uiMultilineEntry` → wrapping default + `MultilineEntry::nonWrapping()`
   - `uiDateTimePicker` → datetime default + `DateTimePicker::dateOnly()` +
-    `DateTimePicker::timeOnly()` (named `timeOnly` to avoid clashing with the
-    `time()` getter)
+    `DateTimePicker::timeOnly()`
 - **`bool_funcs`** — `int`-typed getters/setters that are semantically `bool`
   (`uiBoxSetPadded`, `uiCheckboxChecked`, …). Cosmetic: anything not listed stays
   `int` and still works.
 - **`flag_enums`** — `['uiModifiers']`. Bit-flags can't be PHP backed enums (you
   can't OR them), so this one is emitted as a `final class` of `const int` plus a
   `has($mask, $flag)` helper.
-- **`facade_funcs`** — the free functions exposed on `Generated\Ui` (`uiMsgBox`,
-  `uiMsgBoxError`, `uiOpenFile`, `uiOpenFolder`, `uiSaveFile`).
 - **`doc_overrides`** — hand-authored summaries merged over the harvested docs for
   the few symbols whose header comment is wrong. libui's DateTimePicker constructor
   comments are rotated (each sits above the wrong declaration), so
   `uiNewDateTimePicker`/`uiNewDatePicker`/`uiNewTimePicker` get their correct
   one-line summary pinned here (applied by `applyDocOverrides()`).
-- **`deviating_callbacks`** — the two events whose trampoline isn't the usual
+- **`deviating_callbacks`** — events whose trampoline isn't the usual
   `void (*)(sender, data)`:
   - `uiWindowOnClosing` → callback returns `int`; the trampoline coerces a PHP
     `bool`/`int` return (default `1` = destroy).
-  - `uiMenuItemOnClicked` → callback gets an extra `uiWindow *`; the trampoline
-    passes that window through to the PHP callback as a second argument.
+  - `uiMenuItemOnClicked` → C passes an extra `uiWindow *`; `MenuItem::onClicked()`
+    drops that raw pointer so the PHP callback receives only `MenuItem`.
 
   (Two further deviations are structural, not table entries: the `uiTable` `On*`
   callbacks `(uiTable*, int row, void*)` are handled inside the hand-written
@@ -303,8 +299,8 @@ and returns a safe fallback instead of throwing.
 **Generated (never edit — rewritten every `composer regen`):**
 
 - `src/Native/libui.gen.h`
-- `src/Generated/**` — widget classes, enums, flags, the `Ui` facade, and
-  `FfiFunctions.php` (the `@method` contract for all bound libui functions)
+- `src/Generated/**` — widget classes, enums, flags, and `FfiFunctions.php`
+  (the `@method` contract for all bound libui functions)
 - `stubs/FFI.php` — the PHPStan stub for the dynamic `\FFI` methods; rewritten on
   every regen even though it lives outside `src/Generated/`
 

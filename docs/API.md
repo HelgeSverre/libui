@@ -28,7 +28,7 @@ Application lifecycle for richer apps — multiple windows, a should-quit handle
 
 - `static new(): App`
 - `onShouldQuit(callable $cb): static` — Install a should-quit handler. Return true to allow the app to quit, false to keep it running (e.g. to prompt for unsaved changes).
-- `run(): void` — Initialize libui, show the windows, run the loop until quit, then uninit.
+- `run(): void` — Show the registered windows, run the loop until quit, then uninit.
 - `window(Window $window): static` — Register a window to show when the app runs. The first one drives app lifetime.
 
 ### `Control`
@@ -55,6 +55,7 @@ Base class for every libui widget.
 
 The single FFI handle bound to libui-ng, plus library lifecycle and the low-level marshaling helpers the generated classes and the drawing adapter rely on.
 
+- `static assertUtf8(string $text, string $label = 'Text'): void` — Reject invalid UTF-8 or embedded NUL bytes before passing a string to native C code.
 - `static borrowedString(CData|string|null $ptr): string` — Copies a borrowed C string into PHP without freeing it.
 - `static control(CData $handle): CData` — Upcasts any libui widget handle to the generic uiControl pointer type.
 - `static get(): FFI` — Returns the singleton FFI instance bound to libui-ng.
@@ -109,14 +110,11 @@ _Plus the common widget verbs from [`Control`](#control)._
 - `__construct(string $title, int $width = 640, int $height = 480, bool $hasMenubar = false)`
 - `borderless(): bool` — Returns whether or not the window is borderless.
 - `centered(?int $screenWidth = null, ?int $screenHeight = null): static` — Center the window on the primary display.
-- `contentSize(CData $width, CData $height): static` — Gets the window content size.
-- `cornerStyle(): WindowCornerStyle` — Returns the window's corner style. Alias of `getCornerStyle()`.
+- `contentSize(): array` — The window's current content size, falling back to the constructed or last set size when libui reports a non-positive value (it may on Unix before layout).
+- `cornerStyle(): WindowCornerStyle` — Returns the window's corner style.
 - `dialogs(): Dialogs` — A Dialogs facade bound to this window as the parent.
 - `focused(): bool` — Returns whether or not the window is focused.
 - `fullscreen(): bool` — Returns whether or not the window is full screen.
-- `getContentSize(): array` — The window's current content size, falling back to the constructed or last set size when libui reports a non-positive value (it may on Unix before layout).
-- `getCornerStyle(): WindowCornerStyle` — Returns the window's corner style.
-- `getPosition(): array` — The window's current position, measured from the top-left of the screen.
 - `keepAbove(): bool` — Returns whether or not the window is kept in front of other windows.
 - `margined(): bool` — Returns whether or not the window has a margin.
 - `onClose(callable $cb): static` — Run cleanup when the window is closed, before the app quits. Unlike the raw onClosing(), you don't manage the loop or return a value.
@@ -124,12 +122,12 @@ _Plus the common widget verbs from [`Control`](#control)._
 - `onContentSizeChanged(callable $cb): static` — Registers a callback for when the window content size is changed.
 - `onFocusChanged(callable $cb): static` — Registers a callback for when the window focus changes.
 - `onPositionChanged(callable $cb): static` — Registers a callback for when the window moved.
-- `position(CData $x, CData $y): static` — Gets the window position. Coordinates are measured from the top left corner of the screen.
+- `position(): array` — The window's current position, measured from the top-left of the screen.
 - `resizeable(): bool` — Returns whether or not the window is user resizeable.
 - `run(?callable $afterClose = null): void` — Show the window and run the event loop until it closes — the all-in-one entry point for a single-window app. Requires `Ffi::init()` to have already been called (as needed to construct the Window), wires the close button to quit (after any onClose() cleanup), and uninits on exit.
 - `setBorderless(bool $borderless): static` — Sets whether or not the window is borderless.
 - `setChild(?Control $child): static` — Sets the window's child.
-- `setContentSize(int $width, int $height): static` — Sets the window content size and updates the fallback dimensions used by `getContentSize()`.
+- `setContentSize(int $width, int $height): static` — Sets the window content size and updates the fallback dimensions used by `contentSize()`.
 - `setCornerStyle(WindowCornerStyle $style): static` — Sets the window's corner style. Most relevant for borderless windows. On Windows this maps to the DWM corner preferen...
 - `setFullscreen(bool $fullscreen): static` — Sets whether or not the window is full screen.
 - `setKeepAbove(bool $keepAbove): static` — Sets whether or not the window is kept in front of other windows.
@@ -138,7 +136,7 @@ _Plus the common widget verbs from [`Control`](#control)._
 - `setResizeable(bool $resizeable): static` — Sets whether or not the window is user resizeable.
 - `setShadow(bool $shadow): static` — Sets whether the window casts a drop shadow. Useful to restore the shadow a borderless window otherwise loses.
 - `setTitle(string $title): static` — Sets the window title.
-- `setTitlebar(?Control $titlebar): static` — Designates a child control as the window's draggable titlebar. Intended for borderless (custom-chrome) windows: press...
+- `setTitlebar(?Control $titlebar): static` — Designates a descendant control as the window's draggable titlebar, or clears it with null.
 - `shadow(): bool` — Returns whether the window casts a drop shadow.
 - `title(): string` — Returns the window title.
 
@@ -183,8 +181,7 @@ ColorButton widget. Hand-editable — add convenience methods here. Inherits the
 _Plus the common widget verbs from [`Control`](#control)._
 
 - `__construct()` — Creates a new color button.
-- `color(CData $r, CData $g, CData $bl, CData $a): static` — Returns the color button color.
-- `getColor(): Color` — The currently selected color as a `Color`, wrapping the generated output-pointer getter.
+- `color(): Color` — The currently selected color as a `Color`.
 - `onChanged(callable $cb): static` — Registers a callback for when the color is changed.
 - `setColor(Color|float $r, float $g = 0, float $b = 0, float $a = 1): static` — Set the button color from a `Color`, or from raw 0..1 float channels (the generated signature still works).
 - `setValue(mixed $value): static` — Set the color from a `Color` or an `[r,g,b(,a)]` array.
@@ -221,12 +218,9 @@ _Plus the common widget verbs from [`Control`](#control)._
 - `static dateOnly(): static` — Creates a new date picker.
 - `static timeOnly(): static` — Creates a new time picker.
 - `__construct()` — Creates a new date and time picker.
-- `getValue(): DateTimeImmutable` — The picked moment as a DateTimeImmutable (local wall-clock fields).
 - `onChanged(callable $cb): static` — Registers a callback for when the date time picker value is changed by the user.
-- `setTime(CData $time): static` — Sets date and time of the data time picker.
 - `setValue(mixed $value): static` — Set the picker to $value (its broken-down local-time fields). Accepts a `\DateTimeInterface` or a date/time string parsed by `\DateTimeImmutable`.
-- `time(CData $time): static` — Returns date and time stored in the data time picker.
-- `value(): DateTimeImmutable` — The picked moment as a DateTimeImmutable, for `HasValue` binding.
+- `value(): DateTimeImmutable` — The picked moment as a DateTimeImmutable (local wall-clock fields), for `HasValue` binding.
 
 ### `EditableCombobox`
 
@@ -276,8 +270,7 @@ FontButton widget. Hand-editable — add convenience methods here. Inherits the 
 _Plus the common widget verbs from [`Control`](#control)._
 
 - `__construct()` — Creates a new font button. The default font is determined by the OS defaults.
-- `font(CData $desc): static` — Returns the selected font.
-- `getFont(): FontDescriptor` — The currently selected font as a typed `FontDescriptor`, wrapping the generated output-pointer getter and freeing libui's allocated copy.
+- `font(): FontDescriptor` — The currently selected font as a typed `FontDescriptor`, freeing libui's allocated copy.
 - `onChanged(callable $cb): static` — Registers a callback for when the font is changed.
 
 ### `HasValue`
@@ -308,10 +301,10 @@ _Plus the common widget verbs from [`Control`](#control)._
 Menu widget. Hand-editable — add convenience methods here. Inherits the generated API from Generated\\Menu.
 
 - `__construct(string $name)`
-- `appendAboutItem(?callable $onClick = null): MenuItem` — The platform About item, as a hand-wrapped `MenuItem`, optionally wiring an onClick handler.
-- `appendCheckItem(string $name, ?callable $onClick = null): MenuItem` — Append a check item, optionally wiring a clean fn(MenuItem $item) handler.
-- `appendItem(string $name, ?callable $onClick = null): MenuItem` — Append a clickable item, optionally wiring a clean fn(MenuItem $item) handler.
-- `appendPreferencesItem(?callable $onClick = null): MenuItem` — The platform Preferences item, as a hand-wrapped `MenuItem`, optionally wiring an onClick handler.
+- `appendAboutItem(?callable $onClicked = null): MenuItem` — The platform About item, as a hand-wrapped `MenuItem`, optionally wiring an onClicked handler.
+- `appendCheckItem(string $name, ?callable $onClicked = null): MenuItem` — Append a check item, optionally wiring a clean fn(MenuItem $item) handler.
+- `appendItem(string $name, ?callable $onClicked = null): MenuItem` — Append a clickable item, optionally wiring a clean fn(MenuItem $item) handler.
+- `appendPreferencesItem(?callable $onClicked = null): MenuItem` — The platform Preferences item, as a hand-wrapped `MenuItem`, optionally wiring an onClicked handler.
 - `appendQuitItem(): MenuItem` — The platform Quit item, as a hand-wrapped `MenuItem`.
 - `appendSeparator(): static` — Append a separator item.
 
@@ -321,13 +314,11 @@ Menu widget. Hand-editable — add convenience methods here. Inherits the genera
 
 MenuItem widget. Hand-editable — add convenience methods here. Inherits the generated API from Generated\\MenuItem.
 
-- `static fromGenerated(MenuItem $g): MenuItem` — Re-wrap a generated MenuItem handle as a hand-written Libui\MenuItem.
-- `checked(): bool` — Returns whether or not the menu item's checkbox is checked. To be used only with items created via uiMenuAppendCheckI...
+- `checked(): bool` — Returns whether or not the menu item's checkbox is checked.
 - `disable(): static` — Disables the menu item. Menu item is grayed out and user interaction is not possible.
 - `enable(): static` — Enables the menu item.
-- `onClick(callable $cb): static` — Register a click handler that receives only this typed MenuItem.
 - `onClicked(callable $cb): static` — Registers a callback for when the menu item is clicked.
-- `setChecked(bool $checked): static` — Sets whether or not the menu item's checkbox is checked. To be used only with items created via uiMenuAppendCheckItem().
+- `setChecked(bool $checked): static` — Sets whether or not the menu item's checkbox is checked.
 
 ### `MultilineEntry`
 
@@ -357,7 +348,7 @@ ProgressBar widget. Hand-editable — add convenience methods here. Inherits the
 _Plus the common widget verbs from [`Control`](#control)._
 
 - `__construct()` — Creates a new progress bar.
-- `setValue(int $n): static` — Sets the progress bar value. Valid values are `[0, 100]` for displaying a solid bar imitating a percent value. Use a...
+- `setValue(int $n): static` — Sets the progress bar value (`-1` for indeterminate, or `0..100` for percent).
 - `value(): int` — Returns the progress bar value.
 
 ### `RadioButtons`
@@ -395,12 +386,12 @@ Slider widget. Hand-editable — add convenience methods here. Inherits the gene
 
 _Plus the common widget verbs from [`Control`](#control)._
 
-- `__construct(int $min, int $max)` — Creates a new slider. The initial slider value equals the minimum value. In the current implementation $min and $max...
+- `__construct(int $min, int $max)`
 - `hasToolTip(): bool` — Returns whether or not the slider has a tool tip.
 - `onChanged(callable $cb): static` — Registers a callback for when the slider value is changed by the user.
 - `onReleased(callable $cb): static` — Registers a callback for when the slider is released from dragging.
 - `setHasToolTip(bool $hasToolTip): static` — Sets whether or not the slider has a tool tip.
-- `setRange(int $min, int $max): static` — Sets the slider range.
+- `setRange(int $min, int $max): static`
 - `setValue(mixed $value): static`
 - `value(): int` — Returns the slider value.
 
@@ -554,7 +545,7 @@ _Plus the common widget verbs from [`Control`](#control)._
 - `appendImageColumn(string $name, int $imageModelColumn): static` — Append a read-only image column titled $name that reads from model column $imageModelColumn. The model should return Image instances or null for this column.
 - `appendImageTextColumn(string $name, int $imageModelColumn, int $textModelColumn, ?int $textEditableModelColumn = null, ?int $colorModelColumn = null): static` — Append an image+text column titled $name. The image is read from $imageModelColumn (model returns Image) and the text from $textModelColumn (model returns string). Pass $textEditableModelColumn to make the text editable.
 - `appendProgressBarColumn(string $name, int $modelColumn): static` — Append a progress bar column titled $name that reads from model column $modelColumn. The model should return int values (0-100) for this column.
-- `appendTextColumn(string $name, int $modelColumn, ?int $editableModelColumn = null, ?int $colorModelColumn = null): static` — Append a read-only text column titled $name that reads from model column $modelColumn (String or Int values are both rendered as text).
+- `appendTextColumn(string $name, int $modelColumn, ?int $editableModelColumn = null, ?int $colorModelColumn = null): static` — Append a text column titled $name that reads from model column $modelColumn (which must have type `TableValueType::String`).
 - `columnWidth(int $column): int` — Get a column's width in pixels.
 - `headerVisible(): bool` — Whether the column header row is shown.
 - `model(): TableModel` — The TableModel backing this table.
@@ -566,7 +557,6 @@ _Plus the common widget verbs from [`Control`](#control)._
 - `selectionMode(): TableSelectionMode` — Get the current selection mode for the table.
 - `setColumnWidth(int $column, int $width): static` — Set a column's width in pixels.
 - `setHeaderVisible(bool $visible): static` — Show or hide the column header row.
-- `setRowBackground(int $colorModelColumn): static` — Point the table at a Color model column for per-row background. This is NOT a live setter: uiTableParams.RowBackgroundColorModelColumn is read once by uiNewTable() and cannot change afterward. The method exists only to point you at the constructor argument, and always throws.
 - `setSelectedRows(array $rows): static` — Set the selected rows programmatically.
 - `setSelectionMode(TableSelectionMode $mode): static` — Set the selection mode for the table.
 - `setSortIndicator(int $column, SortIndicator $indicator): static` — Set the sort indicator arrow shown on a column's header.
@@ -592,7 +582,6 @@ Bridges a `TableModelDelegate` to libui's uiTableModel.
 
 Drives a `TableModel` — implement this to feed a `Table` its data.
 
-- `cellEditable(int $row, int $column): ?bool` — Whether a cell is editable. Defaults to null (not editable). Return true for editable cells, false for read-only.
 - `cellValue(int $row, int $column): Color|Image|string|int|bool|null` — The value to display at a cell. Return a string for String columns, an int for Int/checkbox/progress columns, a `Color` for Color columns, or an `Image` for Image columns (marshaled into the matching uiTableValue). bool is accepted for checkbox columns and cast to 0/1 via the Int branch.
 - `cellValueChanged(int $row, int $column): void` — Called after a cell value has been changed. No-op by default.
 - `columnType(int $column): TableValueType` — The value type of a column, deciding how libui renders/marshals it. Defaults to String — override only for Int (or Color) columns.
@@ -615,8 +604,8 @@ _Plus the common widget verbs from [`Control`](#control)._
 - `beginUserWindowMove(): void` — Begin a user-driven move of the window containing this Area.
 - `beginUserWindowResize(WindowResizeEdge $edge): void` — Begin a user-driven resize of the window containing this Area from the given edge.
 - `queueRedrawAll(): static`
-- `scrollTo(float $x, float $y, float $width, float $height): static` — Scroll the Area so the given rectangle is visible.
-- `setSize(int $width, int $height): static`
+- `scrollTo(float $x, float $y, float $width, float $height): static` — Scroll a scrolling Area so the given rectangle is visible.
+- `setSize(int $width, int $height): static` — Set the virtual size of a scrolling Area.
 
 ### `AreaDelegate`
 
@@ -662,7 +651,6 @@ A paint source for filling/stroking. Build one with a factory, then hand it to D
 - `static radialGradient(float $cx, float $cy, float $radius, array $stops): Brush` — Radial gradient centered at ($cx, $cy) out to $radius. Stops are `Stop` objects or [pos,r,g,b,a] tuples (or a mix).
 - `static rgb(int $hex, float $a = 1): Brush` — Build a solid brush from a 0xRRGGBB integer.
 - `static solid(float $r, float $g, float $b, float $a = 1): Brush`
-- `toCData(): CData`
 
 ### `DrawContext`
 
@@ -674,7 +662,7 @@ The drawing surface handed to an area's draw handler. Wraps a uiDrawContext*; on
 - `clip(Path $path): void` — Intersect the current clip region with the given path.
 - `drawLine(float $x0, float $y0, float $x1, float $y1, Brush|Color $paint, ?StrokeParams $stroke = null): void`
 - `drawString(string $text, FontDescriptor $font, Color|array $color, float $x, float $y, ?float $width = null, DrawTextAlign $align = DrawTextAlign::Left): void` — Convenience for the common case: draw a single string in one color and font at ($x, $y) — no manual AttributedString / TextLayout dance.
-- `drawText(TextLayout $layout, float $x, float $y): void` — Draw a laid-out text block with its top-left corner at ($x, $y). Alias of `text()`.
+- `drawText(TextLayout $layout, float $x, float $y): void` — Draw a laid-out text block with its top-left corner at ($x, $y).
 - `fill(Path $path, Brush|Color $paint): void`
 - `fillCircle(float $cx, float $cy, float $radius, Brush|Color $paint): void`
 - `fillPath(Brush|Color $paint, callable $build, DrawFillMode $fillMode = DrawFillMode::Winding): void` — Build a path with $build, fill it, and free it — no manual end()/free().
@@ -687,7 +675,6 @@ The drawing surface handed to an area's draw handler. Wraps a uiDrawContext*; on
 - `strokePath(Brush|Color $paint, StrokeParams $stroke, callable $build, DrawFillMode $fillMode = DrawFillMode::Winding): void` — Build a path with $build, stroke it, and free it.
 - `strokeRect(float $x, float $y, float $width, float $height, Brush|Color $paint, ?StrokeParams $stroke = null): void`
 - `strokeRoundedRect(float $x, float $y, float $width, float $height, float $radius, Brush|Color $paint, ?StrokeParams $stroke = null): void`
-- `text(TextLayout $layout, float $x, float $y): void` — Draw a laid-out text block with its top-left corner at ($x, $y).
 - `transform(Matrix $matrix): void` — Compose the given affine transform onto the current matrix.
 
 ### `Matrix`
@@ -697,7 +684,6 @@ The drawing surface handed to an area's draw handler. Wraps a uiDrawContext*; on
 An affine transform, wrapping the uiDrawMatrix struct (M11..M32).
 
 - `__construct()`
-- `addr(): CData`
 - `invert(): Matrix` — Invert this matrix in place. Returns $this for chaining, or throws if not invertible.
 - `invertible(): bool` — Whether this matrix can be inverted (non-singular).
 - `multiply(Matrix $src): Matrix` — Multiply this matrix by $src (this becomes this * src).
@@ -706,10 +692,8 @@ An affine transform, wrapping the uiDrawMatrix struct (M11..M32).
 - `rotateAround(float $x, float $y, float $amount): Matrix` — Rotate by $amount radians around the point ($x, $y).
 - `scale(float $x, float $y): Matrix` — Scale by $x and $y around the origin (0,0).
 - `scaleAround(float $xCenter, float $yCenter, float $x, float $y): Matrix` — Scale by $x and $y around point ($xCenter, $yCenter).
-- `setIdentity(): Matrix`
 - `skew(float $xamount, float $yamount): Matrix` — Skew by $xamount and $yamount around the origin (0,0).
 - `skewAround(float $x, float $y, float $xamount, float $yamount): Matrix` — Skew by $xamount and $yamount around point ($x, $y).
-- `toCData(): CData`
 - `transformPoint(float $x, float $y): array` — Transform a point ($x, $y) by this matrix (including translation).
 - `transformSize(float $w, float $h): array` — Transform a size ($w, $h) by this matrix (ignoring translation).
 - `translate(float $x, float $y): Matrix`
@@ -762,8 +746,7 @@ A PHP view of uiAreaMouseScrollEvent.
 A vector path, built then filled/stroked into a DrawContext.
 
 - `__construct(DrawFillMode $fillMode = DrawFillMode::Winding)`
-- `addRectangle(float $x, float $y, float $width, float $height): Path`
-- `arc(float $xCenter, float $yCenter, float $radius, float $startAngle, float $sweep, bool $negative = false): Path` — Start a new figure on an arc (angles in radians, clockwise; $negative sweeps the other way). Alias of `newFigureWithArc()`.
+- `arc(float $xCenter, float $yCenter, float $radius, float $startAngle, float $sweep, bool $negative = false): Path` — Start a new figure on an arc (angles in radians, clockwise; $negative sweeps the other way). Combine with closeFigure() for a filled wedge.
 - `arcTo(float $xCenter, float $yCenter, float $radius, float $startAngle, float $sweep, bool $negative = false): Path` — Line from the current point to the arc's start, then the arc itself.
 - `bezierThrough(float $x0, float $y0, float $c1x, float $c1y, float $c2x, float $c2y, float $endX, float $endY): Path` — A cubic Bézier that also opens the figure at ($x0,$y0). Convenience for the common "move then curve" pair.
 - `bezierTo(float $c1x, float $c1y, float $c2x, float $c2y, float $endX, float $endY): Path` — Cubic Bézier curve to (endX, endY) via the two control points.
@@ -776,9 +759,8 @@ A vector path, built then filled/stroked into a DrawContext.
 - `line(float $x0, float $y0, float $x1, float $y1): Path` — A standalone line segment as its own figure.
 - `lineTo(float $x, float $y): Path`
 - `newFigure(float $x, float $y): Path`
-- `newFigureWithArc(float $xCenter, float $yCenter, float $radius, float $startAngle, float $sweep, bool $negative = false): Path` — Start a new figure on an arc (angles in radians, clockwise; $negative sweeps the other way). Combine with closeFigure() for a filled wedge.
 - `quadTo(float $cx, float $cy, float $endX, float $endY): Path` — A quadratic Bézier from the current point to ($endX,$endY) via control ($cx,$cy), promoted to libui's cubic bezierTo *exactly* (libui has no native quadratic).
-- `rect(float $x, float $y, float $width, float $height): Path` — Add a rectangle figure. Alias of `addRectangle()`.
+- `rect(float $x, float $y, float $width, float $height): Path` — Add a rectangle figure.
 - `roundedRect(float $x, float $y, float $width, float $height, float $radius): Path` — A rectangle with rounded corners. $radius is clamped to min(width,height)/2. Corners are quarter-arcs; edges are straight (arcTo continues the figure).
 
 ### `Stop`
@@ -795,16 +777,15 @@ A single gradient color stop: a position along the gradient (0..1) and a `Color`
 
 `Libui\Draw\StrokeParams`
 
-Stroke styling for DrawContext::stroke().
+Immutable stroke styling for DrawContext::stroke().
 
-- `static solid(float $thickness): StrokeParams`
+- `static solid(float $thickness = 1): StrokeParams`
 - `__construct(float $thickness = 1, DrawLineCap $cap = DrawLineCap::Flat, DrawLineJoin $join = DrawLineJoin::Miter, float $miterLimit = 10, array $dashes = [], float $dashPhase = 0)`
-- `cap(DrawLineCap $cap): StrokeParams`
-- `dashed(array $dashes, float $phase = 0): StrokeParams` — Set the dash on/off pattern and optional phase. Empty $dashes = solid line.
-- `join(DrawLineJoin $join): StrokeParams`
-- `miterLimit(float $limit): StrokeParams`
-- `thickness(float $thickness): StrokeParams`
-- `toCData(): CData`
+- `withCap(DrawLineCap $cap): StrokeParams`
+- `withDashed(array $dashes, float $phase = 0): StrokeParams` — Return a copy with the given dash on/off pattern and optional phase. Empty $dashes = solid line.
+- `withJoin(DrawLineJoin $join): StrokeParams`
+- `withMiterLimit(float $limit): StrokeParams`
+- `withThickness(float $thickness): StrokeParams`
 
 ## Text
 
@@ -815,11 +796,9 @@ Stroke styling for DrawContext::stroke().
 A single text attribute (a family, size, weight, color, …) built via one of the static factories and applied to a range of an AttributedString.
 
 - `static background(Color|float $r, float $g = 0, float $b = 0, float $a = 1): Attribute` — Background color from a `Color`, or from raw 0..1 float channels.
-- `static backgroundFromColor(Color $color): Attribute` — Background color from a `Color`.
 - `static color(Color|float $r, float $g = 0, float $b = 0, float $a = 1): Attribute` — Text color from a `Color`, or from raw 0..1 float channels.
 - `static family(string $family): Attribute`
 - `static features(OpenTypeFeatures $features): Attribute`
-- `static fromColor(Color $color): Attribute` — Text color from a `Color`.
 - `static italic(TextItalic $italic): Attribute`
 - `static rgb(int $hex, float $a = 1): Attribute` — Color from a 0xRRGGBB integer (mirrors Brush::rgb).
 - `static size(float $size): Attribute`
@@ -827,10 +806,7 @@ A single text attribute (a family, size, weight, color, …) built via one of th
 - `static underline(Underline $underline = Underline::Single): Attribute`
 - `static underlineColor(UnderlineColor $color, ?Color $customColor = null): Attribute`
 - `static weight(TextWeight $weight): Attribute`
-- `__construct(AttributeType $type, int $start, int $end, mixed ...$params)` — Create an attribute with a range. The attribute type and additional parameters vary by type: - Family: (AttributeType::Family, start, end, string $family) - Size: (AttributeType::Size, start, end, float $size) - Weight: (AttributeType::Weight, start, end, TextWeight $weight) - Italic: (AttributeType::Italic, start, end, TextItalic $italic) - Stretch: (AttributeType::Stretch, start, end, TextStretch $stretch) - Color: (AttributeType::Color, start, end, float $r, float $g, float $b, float $a) - Background: (AttributeType::Background, start, end, float $r, float $g, float $b, float $a) - Underline: (AttributeType::Underline, start, end, Underline $underline) - UnderlineColor: (AttributeType::UnderlineColor, start, end, UnderlineColor $color, [r, g, b, a]) - Features: (AttributeType::Features, start, end, OpenTypeFeatures $features)
 - `free(): void` — Release an attribute that has not been transferred to native text.
-- `getEnd(): int`
-- `getStart(): int`
 - `handle(): CData`
 
 ### `AttributedString`
@@ -843,13 +819,11 @@ A string with per-range styling, wrapping uiAttributedString*.
 - `append(string $text, Attribute ...$attrs): AttributedString` — Append $text and apply each $attrs over exactly that new span.
 - `appendUnattributed(string $text): AttributedString`
 - `delete(int $start, int $end): AttributedString`
-- `delete_(int $start, int $end): AttributedString`
 - `free(): void` — Free the native string. Idempotent, and runs automatically on destruction.
 - `handle(): CData`
 - `insert(string $text, int $at): AttributedString`
-- `len(): int` — Current length in bytes (matches strlen of the underlying UTF-8).
-- `length(): int` — Alias for len().
-- `setAttribute(Attribute $attribute, ?int $start = null, ?int $end = null): AttributedString`
+- `length(): int` — Current length in bytes (matches strlen of the underlying UTF-8).
+- `setAttribute(Attribute $attribute, int $start, int $end): AttributedString`
 - `text(): string` — The plain UTF-8 text of this attributed string.
 
 ### `FontDescriptor`
@@ -861,10 +835,7 @@ The default font for a TextLayout, wrapping the uiFontDescriptor struct {Family 
 - `static fromCData(CData $descriptor): FontDescriptor` — Build a FontDescriptor from an existing uiFontDescriptor struct (e.g. the one FontButton fills). The family name is copied into a PHP-owned buffer, so the source struct may be freed afterwards (libui's uiFreeFontButtonFont).
 - `static systemDefault(): FontDescriptor` — Load the platform's default UI control font (wrapping uiLoadControlFont).
 - `__construct(string $family = 'Arial', float $size = 14, TextWeight $weight = TextWeight::Normal, TextItalic $italic = TextItalic::Normal, TextStretch $stretch = TextStretch::Normal)`
-- `addr(): CData`
 - `family(): string`
-- `free(): void`
-- `handle(): CData`
 - `italic(): TextItalic`
 - `setFamily(string $family): FontDescriptor`
 - `setItalic(TextItalic $italic): FontDescriptor`
@@ -873,7 +844,6 @@ The default font for a TextLayout, wrapping the uiFontDescriptor struct {Family 
 - `setWeight(TextWeight $weight): FontDescriptor`
 - `size(): float`
 - `stretch(): TextStretch`
-- `toCData(): CData`
 - `weight(): TextWeight`
 
 ### `OpenTypeFeatures`
@@ -911,7 +881,6 @@ A laid-out, ready-to-draw block of attributed text, wrapping uiDrawTextLayout*.
 - `__construct(AttributedString $string, ?FontDescriptor $font = null, float $width = 0, DrawTextAlign $align = DrawTextAlign::Left)`
 - `align(): DrawTextAlign`
 - `extents(): array` — Measure the laid-out text. Returns [width, height] in points — the actual extents after wrapping at the layout width. (Wraps uiDrawTextLayoutExtents, whose two `double *` out-params are otherwise awkward to call directly.)
-- `extentsCData(): CData` — Get the extents as FFI \FFI\CData (the underlying C array).
 - `font(): FontDescriptor`
 - `free(): void` — Free the native layout. Idempotent, and runs automatically on destruction.
 - `handle(): CData`
@@ -929,8 +898,6 @@ High-level text style that can produce both a default layout font and span attri
 
 - `__construct(?string $family = null, ?float $size = null, ?TextWeight $weight = null, ?TextItalic $italic = null, ?TextStretch $stretch = null, Color|array|null $color = null, Color|array|null $background = null, ?Underline $underline = null)`
 - `attributes(): array`
-- `backgroundValue(): ?Color` — The background color as a `Color`, or null if unset.
-- `colorValue(): ?Color` — The foreground color as a `Color`, or null if unset.
 - `font(): FontDescriptor`
 - `merge(TextStyle $override): TextStyle` — Merge another style's non-null fields on top of this style, preserving any properties left unset on $override.
 - `with(?string $family = null, ?float $size = null, ?TextWeight $weight = null, ?TextItalic $italic = null, ?TextStretch $stretch = null, Color|array|null $color = null, Color|array|null $background = null, ?Underline $underline = null): TextStyle`
@@ -951,18 +918,6 @@ Dialog helpers bound to a parent Window, so call sites don't repeat $parent.
 - `openFolder(): ?string`
 - `saveFile(): ?string`
 
-### `Ui`
-
-`Libui\Generated\Ui`
-
-GENERATED facade for libui free functions (dialogs, etc.). DO NOT EDIT.
-
-- `static msgBox(Window $parent, string $title, string $description): void` — Message box dialog window. A message box displayed in a new window indicating a common message.
-- `static msgBoxError(Window $parent, string $title, string $description): void` — Error message box dialog window. A message box displayed in a new window indicating an error. On some systems this ma...
-- `static openFile(Window $parent): string` — File chooser dialog window to select a single file.
-- `static openFolder(Window $parent): string` — Folder chooser dialog window to select a single folder.
-- `static saveFile(Window $parent): string` — Save file dialog window. The user is asked to confirm overwriting existing files, should the chosen file path already...
-
 ## Utilities
 
 ### `Image`
@@ -976,7 +931,7 @@ Image helper for working with uiImage.
 - `__construct(float $width, float $height)` — Creates a new empty image with the specified dimensions.
 - `append(string $pixels, int $pixelWidth, int $pixelHeight, int $byteStride): static` — Appends RGBA pixel data to the image.
 - `free(): void` — Frees the image and releases its resources.
-- `handle(): ?CData` — Returns the native uiImage handle.
+- `handle(): CData` — Returns the native uiImage handle.
 - `isFreed(): bool` — Returns whether this image has already been freed.
 
 ### `Clipboard`

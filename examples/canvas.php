@@ -38,7 +38,7 @@ $delegate = new class extends AreaDelegate {
         $h = $p->areaHeight;
 
         // dark background
-        $ctx->fillPath(Brush::rgb(0x0F_172A), static fn (Path $p) => $p->addRectangle(0, 0, $w, $h));
+        $ctx->fillPath(Brush::rgb(0x0F_172A), static fn (Path $p) => $p->rect(0, 0, $w, $h));
 
         // a gradient-filled mountain silhouette
         $mountain = static fn (Path $p) => $p
@@ -59,7 +59,7 @@ $delegate = new class extends AreaDelegate {
 
         // mouse-trail dots
         foreach ($this->dots as [$x, $y]) {
-            $ctx->fillPath(Brush::rgb(0xFA_CC15), static fn (Path $p) => $p->addRectangle($x - 3, $y - 3, 6, 6));
+            $ctx->fillPath(Brush::rgb(0xFA_CC15), static fn (Path $p) => $p->rect($x - 3, $y - 3, 6, 6));
         }
     }
 

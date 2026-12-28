@@ -11,8 +11,8 @@ The library is split into two layers:
 - **`src/Generated/**` is machine-written. Never edit it by hand.** The generator
   (`tools/generate.php`) rewrites every file under `src/Generated/` on each run.
   Any change you make there is lost the next time someone runs `composer regen`.
-  This includes `Generated\<Widget>` classes, `Generated\Enum\*`, `Generated\Flags\*`,
-  and `Generated\Ui` (the dialog facade).
+  This includes `Generated\<Widget>` classes, `Generated\Enum\*`, and
+  `Generated\Flags\*`.
 
 - **Public sugar classes are hand-editable.** Each widget has a thin public class
   `Libui\<Widget>` in `src/<Widget>.php` that `extends Generated\<Widget>`. These
@@ -111,7 +111,7 @@ The generator maps ~98% of libui mechanically from the naming convention. The
 remaining irregular cases live in **`tools/annotations.php`** — a hand-maintained
 table covering: types to skip (`uiControl`, `uiArea`, `uiTable`), multi-constructor
 types and their factory methods (e.g. `Box::horizontal()`, `Entry::password()`),
-`int`-as-`bool` functions, bit-flag enums, the dialog facade function list,
+`int`-as-`bool` functions, bit-flag enums,
 doc-summary overrides for symbols whose header comment is wrong (e.g. the rotated
 DateTimePicker constructor comments), and callbacks with a non-standard trampoline
 shape (`uiWindowOnClosing`, `uiMenuItemOnClicked`). If you are wrapping a libui
