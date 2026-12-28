@@ -92,6 +92,33 @@ git -C third_party/libui-ng diff -- windows/drawtext.cpp > patches/windows-color
   `uiAttribute` pointers released immediately.
 - **Fork PR:** [HelgeSverre/libui-ng#2](https://github.com/HelgeSverre/libui-ng/pull/2).
 
+### `windows-attrstr-leak.patch`
+
+- **What:** Stops `combinedEffectsAttr` and retained `uiAttribute` objects from
+  leaking (and fixes an `underlineAttr` double-release) on Windows whenever a
+  `uiDrawTextLayout` applies overlapping or repeated DirectWrite drawing-effect
+  attributes (color, underline, or underline color).
+- **Why:** `windows/attrstr.cpp` had three reference-counting bugs:
+  1. In `combinedEffectsAttr::setAttribute()`, `case uiAttributeTypeUnderlineColor:`
+     checked and released `this->underlineAttr` instead of
+     `this->underlineColorAttr`, prematurely releasing an existing underline
+     attribute (double-released in `~combinedEffectsAttr()`) and leaking a
+     replaced underline-color attribute.
+  2. In `addEffectAttributeToRange()`, `IDWriteTextLayout::GetDrawingEffect()`
+     returns an `AddRef`'d `IUnknown *u`; when `u != NULL`,
+     `cea = cea->cloneWith(attr)` overwrote `cea` without calling `u->Release()`,
+     leaking the prior `combinedEffectsAttr` and its retained `uiAttribute`s.
+  3. In `applyEffectsAttributes()`, when a range's `combinedEffectsAttr` matched
+     an existing entry in the `effects` deduplication map (`diter != effects.end()`),
+     the `AddRef`'d `cea` returned by `GetDrawingEffect()` was not inserted into
+     `effects` and never `Release()`'d, leaking duplicate or split effect spans
+     and tripping `uiprivUninitAlloc()` (`Leaked data: uiAttribute`) on
+     `uiUninit()`.
+- **Fix:** Release `this->underlineColorAttr` in `case uiAttributeTypeUnderlineColor:`,
+  call `u->Release()` after `cea->cloneWith(attr)` in `addEffectAttributeToRange()`,
+  and call `cea->Release()` on cache hits in `applyEffectsAttributes()`.
+- **Fork PR:** [HelgeSverre/libui-ng#3](https://github.com/HelgeSverre/libui-ng/pull/3).
+
 ### `common-attribute-leak.patch`
 
 - **What:** Stops `uiAttribute` objects from leaking when the same attribute value

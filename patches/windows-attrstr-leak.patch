@@ -1,0 +1,42 @@
+diff --git a/windows/attrstr.cpp b/windows/attrstr.cpp
+index babe8f5c..8e3d0344 100644
+--- a/windows/attrstr.cpp
++++ b/windows/attrstr.cpp
+@@ -52,8 +52,8 @@ class combinedEffectsAttr : public IUnknown {
+ 			this->underlineAttr = uiprivAttributeRetain(a);
+ 			break;
+ 		case uiAttributeTypeUnderlineColor:
+-			if (this->underlineAttr != NULL)
+-				uiprivAttributeRelease(this->underlineAttr);
++			if (this->underlineColorAttr != NULL)
++				uiprivAttributeRelease(this->underlineColorAttr);
+ 			this->underlineColorAttr = uiprivAttributeRetain(a);
+ 			break;
+ 		}
+@@ -244,8 +244,11 @@ static HRESULT addEffectAttributeToRange(struct foreachParams *p, size_t start,
+ 		cea = (combinedEffectsAttr *) u;
+ 		if (cea == NULL)
+ 			cea = new combinedEffectsAttr(attr);
+-		else
++		else {
+ 			cea = cea->cloneWith(attr);
++			// GetDrawingEffect() AddRef()'d u; Release() our copy after cloning
++			u->Release();
++		}
+ 		// clamp range within [start, end)
+ 		if (range.startPosition < start) {
+ 			diff = start - range.startPosition;
+@@ -387,9 +390,11 @@ static HRESULT applyEffectsAttributes(struct foreachParams *p)
+ 		cea = (combinedEffectsAttr *) u;
+ 		if (cea != NULL) {
+ 			auto diter = effects.find(cea);
+-			if (diter != effects.end())
++			if (diter != effects.end()) {
+ 				dea = diter->second;
+-			else {
++				// GetDrawingEffect() AddRef()'d cea; Release() it since effects already owns an equivalent key
++				cea->Release();
++			} else {
+ 				dea = cea->toDrawingEffectsAttr();
+ 				effects.insert({cea, dea});
+ 			}

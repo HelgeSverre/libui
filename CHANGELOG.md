@@ -11,6 +11,7 @@
 - Made `Attribute::__construct()` private in favor of its typed static factories, and required explicit `$start` and `$end` byte offsets on `AttributedString::setAttribute()`.
 - Changed `Image::handle()` to return a non-nullable `\FFI\CData` and throw `LogicException` after `free()` (matching `Control`, `TableModel`, and drawing/text owners; check `Image::isFreed()` beforehand).
 - Standardized internal FFI struct marshaling on `@internal toCData()` across `Brush`, `StrokeParams`, `Matrix`, and `FontDescriptor`.
+- Added `brianium/paratest` dev tooling for parallel PHPUnit execution (`composer test`, `composer test:unit`, `composer test:all`, and `composer smoke`), keeping `composer test:serial` for sequential runs.
 
 ### Fixed
 
@@ -20,6 +21,8 @@
 - Enforced descendant ownership and automatic native titlebar clearing on detach/destroy in `Window::setTitlebar()`, validated `Window::run()` and `App::run()` preconditions before entering `try`/`finally` teardown so failures never uninit an active session, and rejected malformed UTF-8 or embedded NUL bytes on native string inputs via `Ffi::assertUtf8()`.
 - Guarded remaining native abort and crash paths across `ProgressBar::setValue()` (`-1..100`), `Area::setSize()`/`scrollTo()` (scrolling areas and non-negative finite sizes), `Grid::append()`/`insertAt()` (positive spans), `Slider` (`min !== max`), `Menu` (duplicate Quit/Preferences/About items), `MenuItem::checked()`/`setChecked()` (check items only), `Ffi::timer()` (non-negative delay), `Image` 32-bit C `int` bounds, and full exception guarding around `Area` callback marshaling.
 - Fixed a native macOS `uiAttribute` leak in `applyFontAttributes()` (`darwin/attrstr.m` passed `range.length = 0` instead of `n` when stripping temporary combined font attributes), updated `LIBUI_REF` to the patched fork commit, and rebuilt and notarized the universal macOS `lib/darwin/libui.dylib`.
+- Fixed native Windows DirectWrite `uiAttribute` leaks and an `underlineColorAttr` slot bug in `windows/attrstr.cpp` (`combinedEffectsAttr::setAttribute()`, `addEffectAttributeToRange()`, and `applyEffectsAttributes()`), mirrored in `patches/windows-attrstr-leak.patch` and pinned in `LIBUI_REF`.
+- Fixed Windows `Clipboard::copy()` / `paste()` corrupting CRLF sequences and appending a trailing newline by opening pipes in binary mode (`wb`/`rb`) and writing raw clipboard output via `[Console]::Write(...)`.
 
 ### Removed
 

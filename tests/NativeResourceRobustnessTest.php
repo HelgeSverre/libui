@@ -6,11 +6,14 @@ namespace Libui\Tests;
 
 use Libui\Area;
 use Libui\AreaDelegate;
+use Libui\Color;
 use Libui\Draw\Path;
 use Libui\Ffi;
 use Libui\Generated\Enum\TableValueType;
 use Libui\Generated\Enum\TextItalic;
 use Libui\Generated\Enum\TextWeight;
+use Libui\Generated\Enum\Underline;
+use Libui\Generated\Enum\UnderlineColor;
 use Libui\Table;
 use Libui\TableModel;
 use Libui\TableModelDelegate;
@@ -180,6 +183,42 @@ final class NativeResourceRobustnessTest extends TestCase
         // Regression test for darwin/attrstr.m applyFontAttributes() leaving
         // combinedFontAttrName attached (range.length = 0) and tripping
         // uiprivUninitAlloc() with "Leaked data: uiAttribute" on macOS.
+        Ffi::uninit();
+        $this->assertFalse(Ffi::isInitialized());
+    }
+
+    public function testOverlappingAndRepeatedEffectAttributesTextLayoutTearsDownWithoutLeaking(): void
+    {
+        $text = new AttributedString('overlapping effect spans and repeated accent text');
+        $len = $text->length();
+
+        // Overlap color + underline + custom underlineColor on the same range
+        // (exercises windows/attrstr.cpp addEffectAttributeToRange() GetDrawingEffect()
+        // release after cloneWith() and combinedEffectsAttr::setAttribute()
+        // underlineColorAttr slot handling).
+        $text->setAttribute(Attribute::color(Color::rgb(0x1D4ED8)), 0, 24);
+        $text->setAttribute(Attribute::underline(Underline::Single), 0, 24);
+        $text->setAttribute(Attribute::underlineColor(UnderlineColor::Custom, Color::rgb(0xDC2626)), 0, 24);
+
+        // Overwrite underlineColor on an overlapping subrange to exercise replacing
+        // an existing underlineColorAttr.
+        $text->setAttribute(Attribute::underlineColor(UnderlineColor::Custom, Color::rgb(0x059669)), 12, 24);
+
+        // Repeat an identical color effect on a non-adjacent span so DirectWrite's
+        // applyEffectsAttributes() hits the deduplication map (diter != effects.end()).
+        $text->setAttribute(Attribute::color(Color::rgb(0x1D4ED8)), 29, $len);
+        $text->setAttribute(Attribute::underline(Underline::Single), 29, $len);
+        $text->setAttribute(Attribute::underlineColor(UnderlineColor::Custom, Color::rgb(0xDC2626)), 29, $len);
+
+        $layout = new TextLayout($text, width: 220);
+        [$width, $height] = $layout->extents();
+        $this->assertGreaterThan(0.0, $width);
+        $this->assertGreaterThan(0.0, $height);
+
+        $layout->free();
+        $text->free();
+        unset($layout, $text);
+
         Ffi::uninit();
         $this->assertFalse(Ffi::isInitialized());
     }

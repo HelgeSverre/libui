@@ -29,7 +29,7 @@ BUILD="$SRC/build"
 # windows, scrolling events, and the uiAttribute leak fix baked in). The patches/ dir is now upstreamed into the
 # fork, so the patch-apply step below is a no-op against it.
 LIBUI_REPO="https://github.com/HelgeSverre/libui-ng.git"
-LIBUI_REF="${LIBUI_REF:-7f1d88f771eb6411f9860ce5781a6064bd601da5}"
+LIBUI_REF="${LIBUI_REF:-665b0879f9b6791f3ae56fb09271c952fac998f7}"
 
 if [ ! -d "$SRC/.git" ]; then
   echo "==> Cloning libui-ng @ ${LIBUI_REF}…"
