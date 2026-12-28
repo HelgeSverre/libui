@@ -26,22 +26,6 @@ class ColorButton extends Control
     }
 
     /**
-     * Returns the color button color.
-     *
-     * @param \FFI\CData $r Output pointer written by libui.
-     * @param \FFI\CData $g Output pointer written by libui.
-     * @param \FFI\CData $bl Output pointer written by libui.
-     * @param \FFI\CData $a Output pointer written by libui.
-     *
-     * libui: uiColorButtonColor
-     */
-    public function color(\FFI\CData $r, \FFI\CData $g, \FFI\CData $bl, \FFI\CData $a): static
-    {
-        \Libui\Ffi::get()->uiColorButtonColor($this->handle(), \FFI::addr($r), \FFI::addr($g), \FFI::addr($bl), \FFI::addr($a));
-        return $this;
-    }
-
-    /**
      * Sets the color button color.
      *
      * @param float $r Red. Double in range of [0, 1.0].

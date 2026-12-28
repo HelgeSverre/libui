@@ -29,6 +29,20 @@ final class ClipboardTest extends TestCase
         $this->assertSame(['pbcopy'], $method->invoke(null, true, 'Darwin'));
     }
 
+    public function testLinuxCommandsIncludeWaylandAndX11Fallbacks(): void
+    {
+        $method = new \ReflectionMethod(Clipboard::class, 'commands');
+
+        $this->assertSame(
+            ['wl-copy', 'xclip -selection clipboard', 'xsel --clipboard --input'],
+            $method->invoke(null, true, 'Linux'),
+        );
+        $this->assertSame(
+            ['wl-paste --no-newline', 'xclip -selection clipboard -o', 'xsel --clipboard --output'],
+            $method->invoke(null, false, 'Linux'),
+        );
+    }
+
     public function testCopyPasteRoundTrip(): void
     {
         if (\PHP_OS_FAMILY !== 'Darwin') {

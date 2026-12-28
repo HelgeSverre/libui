@@ -13,6 +13,21 @@ return [
     //   uiTable   — deferred to a later pass (vtable model adapter)
     'skip_types' => ['uiControl', 'uiArea', 'uiTable'],
 
+    // Widget methods the generator must NOT emit because a hand-written subclass
+    // provides a clean typed replacement (hiding raw C out-pointer params or raw
+    // callback signatures). The C functions stay in libui.gen.h, FfiFunctions.php,
+    // and stubs/FFI.php so raw Ffi::get()->ui*() calls continue to work.
+    'skip_methods' => [
+        'uiWindowContentSize',
+        'uiWindowPosition',
+        'uiWindowGetCornerStyle',
+        'uiColorButtonColor',
+        'uiFontButtonFont',
+        'uiDateTimePickerTime',
+        'uiDateTimePickerSetTime',
+        'uiMenuItemOnClicked',
+    ],
+
     // Types whose default constructor isn't a plain `uiNew<Type>`, plus their
     // alternate constructors exposed as static factory methods.
     //   type => ['primary' => uiNew*|null, 'factories' => [phpMethod => uiNew*]]
@@ -82,15 +97,9 @@ return [
     // cannot be OR-combined), not as a PHP enum.
     'flag_enums' => ['uiModifiers'],
 
-    // Free (non-widget) functions to expose on the static Libui\Generated\Ui
-    // facade. Everything else unmatched stays raw-callable via Ffi::get().
-    'facade_funcs' => [
-        'uiMsgBox',
-        'uiMsgBoxError',
-        'uiOpenFile',
-        'uiOpenFolder',
-        'uiSaveFile',
-    ],
+    // Free (non-widget) functions to expose on a static facade (empty: dialog
+    // helpers live on Libui\Dialogs, and everything else is callable via Ffi::get()).
+    'facade_funcs' => [],
 
     // Hand-authored summary overrides, merged over the harvested doc summaries.
     // libui's DateTimePicker constructor comments are rotated in the header (each

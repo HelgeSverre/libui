@@ -34,6 +34,7 @@ class EditableCombobox extends Control
      */
     public function append(string $text): static
     {
+        \Libui\Ffi::assertUtf8($text);
         \Libui\Ffi::get()->uiEditableComboboxAppend($this->handle(), $text);
         return $this;
     }
@@ -59,6 +60,7 @@ class EditableCombobox extends Control
      */
     public function setText(string $text): static
     {
+        \Libui\Ffi::assertUtf8($text);
         \Libui\Ffi::get()->uiEditableComboboxSetText($this->handle(), $text);
         return $this;
     }
@@ -107,6 +109,7 @@ class EditableCombobox extends Control
      */
     public function setPlaceholder(string $text): static
     {
+        \Libui\Ffi::assertUtf8($text);
         \Libui\Ffi::get()->uiEditableComboboxSetPlaceholder($this->handle(), $text);
         return $this;
     }

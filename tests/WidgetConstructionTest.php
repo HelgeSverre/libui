@@ -7,8 +7,8 @@ namespace Libui\Tests;
 use Libui\Box;
 use Libui\Button;
 use Libui\Checkbox;
+use Libui\Dialogs;
 use Libui\Entry;
-use Libui\Generated\Ui;
 use Libui\Slider;
 use Libui\Window;
 use PHPUnit\Framework\Attributes\Group;
@@ -40,9 +40,12 @@ final class WidgetConstructionTest extends LibuiTestCase
     public function testDialogFacadeExposesMessageBox(): void
     {
         // Don't invoke it — it would block on a modal dialog.
-        $reflection = new \ReflectionClass(Ui::class);
+        $reflection = new \ReflectionClass(Dialogs::class);
         $this->assertTrue($reflection->hasMethod('msgBox'));
+        $this->assertTrue($reflection->hasMethod('error'));
         $this->assertTrue($reflection->hasMethod('openFile'));
+        $this->assertTrue($reflection->hasMethod('openFolder'));
+        $this->assertTrue($reflection->hasMethod('saveFile'));
     }
 
     public function testEventHandlersBindFluently(): void

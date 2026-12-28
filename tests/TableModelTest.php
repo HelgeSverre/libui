@@ -19,51 +19,69 @@ use PHPUnit\Framework\TestCase;
  */
 final class TableModelTest extends TestCase
 {
-    /** Run the lifecycle runner in $mode and return its exit code. */
-    private function runModelLifecycleProbe(string $mode): int
+    /**
+     * Run the lifecycle runner in $mode and capture exit code, stdout, and stderr.
+     *
+     * @return array{code: int, stdout: string, stderr: string}
+     */
+    private function runModelLifecycleProbe(string $mode): array
     {
-        // PHP_BINARY must be escaped too — e.g. Herd's path has spaces
-        // ("…/Application Support/Herd/bin/php85"), which the shell would split.
-        $cmd = escapeshellarg(\PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/Fixtures/table-lifecycle.php') . ' ' . escapeshellarg($mode);
+        $descriptors = [
+            0 => ['pipe', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['pipe', 'w'],
+        ];
 
-        // Swallow libui's "[libui] You have a bug" leak line. The 'leak' runner
-        // converts libui's SIGTRAP into a clean exit itself (see Fixtures/table-lifecycle.php),
-        // so no signal-death noise reaches this shell. The null device differs by OS.
-        $null = \PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
-        $output = [];
-        $code = 0;
-        exec($cmd . ' 2>' . $null, $output, $code);
+        $proc = proc_open(
+            [\PHP_BINARY, __DIR__ . '/Fixtures/table-lifecycle.php', $mode],
+            $descriptors,
+            $pipes,
+        );
+        $this->assertIsResource($proc, 'Failed to launch lifecycle subprocess');
 
-        return $code;
+        fclose($pipes[0]);
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $code = proc_close($proc);
+
+        return ['code' => $code, 'stdout' => $stdout, 'stderr' => $stderr];
     }
 
     public function testFreedModelLetsUninitExitCleanly(): void
     {
+        $result = $this->runModelLifecycleProbe('freed');
         $this->assertSame(
             0,
-            $this->runModelLifecycleProbe('freed'),
-            'TableModel::free() should release the model so uiUninit() exits cleanly',
+            $result['code'],
+            'TableModel::free() should release the model so uiUninit() exits cleanly; stderr: ' . $result['stderr'],
         );
+        $this->assertSame('', $result['stderr']);
     }
 
     public function testFreeIsIdempotent(): void
     {
+        $result = $this->runModelLifecycleProbe('double-free');
         $this->assertSame(
             0,
-            $this->runModelLifecycleProbe('double-free'),
-            'calling free() twice must be a no-op, not a double-free abort',
+            $result['code'],
+            'calling free() twice must be a no-op, not a double-free abort; stderr: ' . $result['stderr'],
         );
+        $this->assertSame('', $result['stderr']);
     }
 
     public function testForgottenFreeDoesNotAbort(): void
     {
         // No explicit free(): Ffi::uninit() must free the model via the Lifecycle
         // registry and exit cleanly — the footgun is neutralised.
+        $result = $this->runModelLifecycleProbe('auto');
         $this->assertSame(
             0,
-            $this->runModelLifecycleProbe('auto'),
-            'a forgotten free() must be swept up by Lifecycle::freeAll() in uninit()',
+            $result['code'],
+            'a forgotten free() must be swept up by Lifecycle::freeAll() in uninit(); stderr: ' . $result['stderr'],
         );
+        $this->assertSame('', $result['stderr']);
     }
 
     public function testLeakDetectorStillLiveWhenUnregistered(): void
@@ -76,27 +94,13 @@ final class TableModelTest extends TestCase
 
         // The 'leak' runner unregisters the model from Lifecycle so freeAll() can't
         // rescue it; the detector must still fire, proving the negative control.
+        $result = $this->runModelLifecycleProbe('leak');
         $this->assertNotSame(
             0,
-            $this->runModelLifecycleProbe('leak'),
+            $result['code'],
             'an unregistered, unfreed model must still abort in uiUninit()',
         );
-    }
-
-    public function testUnfreedModelAbortsInUninit(): void
-    {
-        // libui's leak-abort for an unfreed uiTableModel lives in darwin/table.m;
-        // the GTK/Windows backends free quietly, so this negative control is macOS-only.
-        if (\PHP_OS_FAMILY !== 'Darwin') {
-            $this->markTestSkipped('uiTableModel leak-abort in uiUninit() is macOS-only.');
-        }
-
-        // Negative control: without free() libui's leak checker must still fire,
-        // otherwise the passing cases above would prove nothing.
-        $this->assertNotSame(
-            0,
-            $this->runModelLifecycleProbe('leak'),
-            'an unfreed model must still abort in uiUninit() (leak detector is live)',
-        );
+        $this->assertStringContainsString('uiTableModel', $result['stderr']);
+        $this->assertStringContainsString('Leaked data', $result['stderr']);
     }
 }

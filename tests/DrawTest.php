@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Libui\Tests;
 
+use Libui\Area;
 use Libui\AreaDelegate;
 use Libui\Color;
 use Libui\Draw\Brush;
@@ -23,6 +24,8 @@ use Libui\Generated\Flags\Modifiers;
 use Libui\Text\AttributedString;
 use Libui\Text\FontDescriptor;
 use Libui\Text\TextLayout;
+use Libui\Window;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Tests for the drawing subsystem (Path, Brush, StrokeParams, Matrix).
@@ -98,10 +101,10 @@ final class DrawTest extends LibuiTestCase
         $this->assertSame($path, $result);
     }
 
-    public function testPathAddRectangle(): void
+    public function testPathRect(): void
     {
         $path = new Path();
-        $result = $path->addRectangle(0.0, 0.0, 100.0, 50.0);
+        $result = $path->rect(0.0, 0.0, 100.0, 50.0);
 
         $this->assertSame($path, $result);
     }
@@ -359,9 +362,12 @@ final class DrawTest extends LibuiTestCase
     public function testMatrixRotate(): void
     {
         $matrix = new Matrix();
-        $result = $matrix->rotate(45.0); // 45 degrees
+        $result = $matrix->rotate(\M_PI / 2); // 90 degrees in radians
 
         $this->assertSame($matrix, $result);
+        [$x, $y] = $matrix->transformPoint(1.0, 0.0);
+        $this->assertEqualsWithDelta(0.0, $x, 1e-9);
+        $this->assertEqualsWithDelta(1.0, $y, 1e-9);
     }
 
     public function testMatrixSkew(): void
@@ -559,13 +565,14 @@ final class DrawTest extends LibuiTestCase
     {
         $matrix = new Matrix();
         $matrix->translate(10.0, 20.0);
-        $matrix->rotate(45.0);
+        $matrix->rotate(\M_PI / 4);
 
         // Reset to identity
         $matrix->reset();
 
         $cdata = $matrix->toCData();
         $this->assertInstanceOf(\FFI\CData::class, $cdata);
+        $this->assertEqualsWithDelta([3.0, 4.0], $matrix->transformPoint(3.0, 4.0), 1e-9);
     }
 
     // ========================================================================
@@ -666,17 +673,22 @@ final class DrawTest extends LibuiTestCase
     }
 
     // ========================================================================
-    // STROKE PARAMS BUILDER TESTS
+    // STROKE PARAMS IMMUTABLE BUILDER TESTS
     // ========================================================================
 
     public function testStrokeParamsFluentBuilder(): void
     {
-        $params = StrokeParams::solid(2.0)
-            ->cap(DrawLineCap::Round)
-            ->join(DrawLineJoin::Round)
-            ->miterLimit(4.0)
-            ->dashed([3.0, 2.0], 1.0);
+        $base = StrokeParams::solid(2.0);
+        $params = $base
+            ->withCap(DrawLineCap::Round)
+            ->withJoin(DrawLineJoin::Round)
+            ->withMiterLimit(4.0)
+            ->withDashed([3.0, 2.0], 1.0);
         $cdata = $params->toCData();
+
+        $this->assertNotSame($base, $params);
+        $this->assertSame(DrawLineCap::Flat, $base->cap);
+        $this->assertSame([], $base->dashes);
 
         $this->assertSame(DrawLineCap::Round->value, $cdata->Cap);
         $this->assertSame(DrawLineJoin::Round->value, $cdata->Join);
@@ -686,20 +698,27 @@ final class DrawTest extends LibuiTestCase
         $this->assertSame(2, $cdata->NumDashes);
     }
 
-    public function testStrokeParamsThicknessReturnsSelf(): void
+    public function testStrokeParamsWithThicknessReturnsNewInstance(): void
     {
-        $params = new StrokeParams();
-        $result = $params->thickness(5.0);
+        $params = StrokeParams::solid();
+        $this->assertSame(1.0, $params->thickness);
 
-        $this->assertSame($params, $result);
-        $this->assertSame(5.0, $params->thickness);
+        $thicker = $params->withThickness(5.0);
+
+        $this->assertNotSame($params, $thicker);
+        $this->assertSame(1.0, $params->thickness);
+        $this->assertSame(5.0, $thicker->thickness);
     }
 
-    public function testStrokeParamsDashedSetsDashesAndPhase(): void
+    public function testStrokeParamsWithDashedSetsDashesAndPhaseImmutably(): void
     {
-        $params = new StrokeParams()->dashed([4.0, 4.0], 2.0);
+        $base = new StrokeParams();
+        $params = $base->withDashed([2 => 4.0, 5 => 4.0], 2.0);
         $cdata = $params->toCData();
 
+        $this->assertNotSame($base, $params);
+        $this->assertSame([], $base->dashes);
+        $this->assertSame(0.0, $base->dashPhase);
         $this->assertSame(2, $cdata->NumDashes);
         $this->assertSame(2.0, $cdata->DashPhase);
         $this->assertSame([4.0, 4.0], $params->dashes);
@@ -716,6 +735,23 @@ final class DrawTest extends LibuiTestCase
         $this->assertSame(3.0, $params->thickness);
         $this->assertSame(DrawLineCap::Square, $params->cap);
         $this->assertSame(DrawLineJoin::Bevel, $params->join);
+    }
+
+    public function testStrokeParamsToCDataCachesPointerAndPropertiesAreReadonly(): void
+    {
+        $ref = new \ReflectionClass(StrokeParams::class);
+        foreach (['thickness', 'cap', 'join', 'miterLimit', 'dashes', 'dashPhase'] as $prop) {
+            $this->assertTrue($ref->getProperty($prop)->isReadOnly(), "StrokeParams::\${$prop} should be readonly");
+        }
+        foreach (['thickness', 'cap', 'join', 'miterLimit', 'dashed'] as $removed) {
+            $this->assertFalse($ref->hasMethod($removed), "StrokeParams::{$removed}() should be removed");
+        }
+
+        $solid = StrokeParams::solid(2.0);
+        $this->assertSame($solid->toCData(), $solid->toCData());
+
+        $dashed = $solid->withDashed([6.0, 3.0], 1.5);
+        $this->assertSame($dashed->toCData(), $dashed->toCData());
     }
 
     // ========================================================================
@@ -873,6 +909,7 @@ final class DrawTest extends LibuiTestCase
     public function testStrokeParamsNormalizesNonSequentialDashKeys(): void
     {
         $params = new StrokeParams(dashes: [2 => 6.0, 7 => 3.0, 10 => 1.5]);
+        $this->assertSame([6.0, 3.0, 1.5], $params->dashes);
         $cdata = $params->toCData();
 
         // @phpstan-ignore property.notFound
@@ -1021,17 +1058,34 @@ final class DrawTest extends LibuiTestCase
         }
     }
 
-    public function testPathRectDelegatesToAddRectangle(): void
+    public function testPathRectAndRemovedDuplicateMethods(): void
     {
         $path = new Path();
         $result = $path->rect(10.0, 20.0, 100.0, 50.0)->end();
 
         $this->assertSame($path, $result);
         $this->assertFalse(\FFI::isNull($path->drawingHandle()));
+
+        $pathRef = new \ReflectionClass(Path::class);
+        $this->assertFalse($pathRef->hasMethod('addRectangle'));
+        $this->assertFalse($pathRef->hasMethod('newFigureWithArc'));
+
+        $matrixRef = new \ReflectionClass(Matrix::class);
+        $this->assertFalse($matrixRef->hasMethod('setIdentity'));
+        $this->assertFalse($matrixRef->hasMethod('addr'));
+
+        foreach ([Brush::class, StrokeParams::class, Matrix::class] as $class) {
+            $doc = new \ReflectionMethod($class, 'toCData')->getDocComment();
+            $this->assertIsString($doc);
+            $this->assertStringContainsString('@internal', $doc);
+        }
     }
 
-    public function testDrawContextDrawTextAliasAndPaintParameterName(): void
+    public function testDrawContextDrawTextAndPaintParameterName(): void
     {
+        $ctxRef = new \ReflectionClass(DrawContext::class);
+        $this->assertFalse($ctxRef->hasMethod('text'));
+
         $drawText = new \ReflectionMethod(DrawContext::class, 'drawText');
         $this->assertTrue($drawText->isPublic());
         $this->assertCount(3, $drawText->getParameters());
@@ -1055,5 +1109,430 @@ final class DrawTest extends LibuiTestCase
         } finally {
             $layout->free();
         }
+    }
+
+    // ========================================================================
+    // DRAWCONTEXT SAFETY & LIVE PAINT TESTS
+    // ========================================================================
+
+    public function testDrawContextCannotBeCloned(): void
+    {
+        $ctx = new DrawContext(Ffi::get()->cast('uiDrawContext *', 1));
+        $this->expectException(\Error::class);
+        $this->fail('Unexpected clone: ' . (clone $ctx)::class);
+    }
+
+    public function testDrawContextRestoreWithoutSaveThrows(): void
+    {
+        $ctx = new DrawContext(Ffi::get()->cast('uiDrawContext *', 1));
+
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('Cannot restore draw state without a matching save().');
+        $ctx->restore();
+    }
+
+    public function testDrawContextExpiredRejectsAllDrawingOperations(): void
+    {
+        $ctx = new DrawContext(Ffi::get()->cast('uiDrawContext *', 1));
+        $ctx->invalidate();
+
+        $path = new Path()->rect(0.0, 0.0, 10.0, 10.0)->end();
+        $matrix = new Matrix()->translate(5.0, 10.0);
+        $stroke = StrokeParams::solid(2.0);
+        $brush = Brush::rgb(0x33_6699);
+
+        try {
+            foreach ([
+                'fill' => static fn () => $ctx->fill($path, $brush),
+                'stroke' => static fn () => $ctx->stroke($path, $brush, $stroke),
+                'fillRect' => static fn () => $ctx->fillRect(0.0, 0.0, 10.0, 10.0, Color::black()),
+                'strokeRect' => static fn () => $ctx->strokeRect(0.0, 0.0, 10.0, 10.0, Color::black()),
+                'fillCircle' => static fn () => $ctx->fillCircle(10.0, 10.0, 5.0, Color::black()),
+                'strokeCircle' => static fn () => $ctx->strokeCircle(10.0, 10.0, 5.0, Color::black()),
+                'clip' => static fn () => $ctx->clip($path),
+                'transform' => static fn () => $ctx->transform($matrix),
+                'save' => $ctx->save(...),
+                'restore' => $ctx->restore(...),
+            ] as $name => $call) {
+                try {
+                    $call();
+                    $this->fail("Expected LogicException from expired DrawContext::{$name}()");
+                } catch (\LogicException $e) {
+                    $this->assertStringContainsString('draw callback', $e->getMessage(), "Wrong message for {$name}()");
+                }
+            }
+        } finally {
+            $path->free();
+        }
+    }
+
+    public function testDrawContextLivePaintSmokeAndAutoRestoreOnInvalidate(): void
+    {
+        $delegate = new class extends AreaDelegate {
+            public int $drawCount = 0;
+            public bool $unbalancedRestoreRejected = false;
+            public ?DrawContext $captured = null;
+
+            public function draw(DrawContext $ctx, AreaDrawParams $params): void
+            {
+                ++$this->drawCount;
+                $this->captured = $ctx;
+
+                // Unbalanced restore before any save must be rejected.
+                try {
+                    $ctx->restore();
+                } catch (\LogicException $e) {
+                    $this->unbalancedRestoreRejected = str_contains($e->getMessage(), 'matching save()');
+                }
+
+                // Exercise balanced save/restore plus core draw primitives.
+                $ctx->save();
+                $clip = new Path()->rect(0.0, 0.0, 120.0, 80.0)->end();
+                try {
+                    $ctx->clip($clip);
+                    $ctx->transform(new Matrix()->translate(2.0, 2.0));
+                    $ctx->fillRect(0.0, 0.0, 100.0, 60.0, Color::white());
+                    $ctx->strokeRect(2.0, 2.0, 96.0, 56.0, Color::black(), StrokeParams::solid(1.5));
+                    $ctx->fillRoundedRect(4.0, 4.0, 40.0, 20.0, 4.0, Brush::rgb(0x31_2B90));
+                    $ctx->strokeRoundedRect(4.0, 4.0, 40.0, 20.0, 4.0, Color::black());
+                    $ctx->fillCircle(70.0, 30.0, 12.0, Color::rgb(0xFF_0000));
+                    $ctx->strokeCircle(70.0, 30.0, 12.0, Color::black());
+                    $ctx->drawLine(0.0, 0.0, 100.0, 60.0, Color::rgb(0x00_8000));
+                    $ctx->drawString('ok', new FontDescriptor('Arial', 12.0), Color::black(), 6.0, 6.0);
+                } finally {
+                    $clip->free();
+                }
+                $ctx->restore();
+
+                // Intentionally leave two un-restored saves; Area's finally calls
+                // invalidate(), which must auto-restore both before marking inactive.
+                $ctx->save();
+                $ctx->save();
+            }
+        };
+
+        $window = new Window('Draw smoke', 140, 100);
+        $area = new Area($delegate);
+        $window->setChild($area);
+
+        $ticks = 0;
+        Ffi::timer(20, static function () use ($delegate, &$ticks): bool {
+            if ($delegate->drawCount > 0 || ++$ticks >= 50) {
+                Ffi::quit();
+                return false;
+            }
+            return true;
+        });
+
+        try {
+            $window->show();
+            $area->queueRedrawAll();
+            Ffi::main();
+        } finally {
+            $window->destroy();
+        }
+
+        $this->assertGreaterThanOrEqual(1, $delegate->drawCount, 'Live Area::draw() callback should have fired');
+        $this->assertTrue($delegate->unbalancedRestoreRejected);
+        $this->assertInstanceOf(DrawContext::class, $delegate->captured);
+
+        $depthProp = new \ReflectionProperty(DrawContext::class, 'saveDepth');
+        $this->assertSame(0, $depthProp->getValue($delegate->captured), 'invalidate() must unwind all un-restored saves');
+
+        $this->expectException(\LogicException::class);
+        $delegate->captured->restore();
+    }
+
+    // ========================================================================
+    // BRUSH VALIDATION & NON-SEQUENTIAL STOP KEYS
+    // ========================================================================
+
+    public function testBrushGradientsRejectEmptyStops(): void
+    {
+        try {
+            Brush::linearGradient(0.0, 0.0, 100.0, 100.0, []);
+            $this->fail('Expected InvalidArgumentException for empty linearGradient stops');
+        } catch (\InvalidArgumentException) {
+            $this->addToAssertionCount(1);
+        }
+
+        $this->expectException(\InvalidArgumentException::class);
+        Brush::radialGradient(50.0, 50.0, 25.0, []);
+    }
+
+    /** @return list<array{float}> */
+    public static function nonFiniteFloats(): array
+    {
+        return [[\NAN], [\INF], [-\INF]];
+    }
+
+    #[DataProvider('nonFiniteFloats')]
+    public function testBrushGradientsRejectNonFiniteCoordinates(float $bad): void
+    {
+        $stops = [Stop::at(0.0, Color::white()), Stop::at(1.0, Color::black())];
+
+        foreach ([
+            static fn () => Brush::linearGradient($bad, 0.0, 100.0, 100.0, $stops),
+            static fn () => Brush::linearGradient(0.0, $bad, 100.0, 100.0, $stops),
+            static fn () => Brush::linearGradient(0.0, 0.0, $bad, 100.0, $stops),
+            static fn () => Brush::linearGradient(0.0, 0.0, 100.0, $bad, $stops),
+            static fn () => Brush::radialGradient($bad, 50.0, 25.0, $stops),
+            static fn () => Brush::radialGradient(50.0, $bad, 25.0, $stops),
+            static fn () => Brush::radialGradient(50.0, 50.0, $bad, $stops),
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('Expected InvalidArgumentException for non-finite gradient parameter');
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    #[DataProvider('nonFiniteFloats')]
+    public function testBrushGradientsRejectNonFiniteStopPositions(float $bad): void
+    {
+        foreach ([
+            static fn () => Brush::linearGradient(0.0, 0.0, 100.0, 100.0, [Stop::at($bad, Color::white())]),
+            static fn () => Brush::linearGradient(0.0, 0.0, 100.0, 100.0, [[$bad, 1.0, 0.0, 0.0, 1.0]]),
+            static fn () => Brush::radialGradient(50.0, 50.0, 25.0, [Stop::at($bad, Color::white())]),
+            static fn () => Brush::radialGradient(50.0, 50.0, 25.0, [[$bad, 1.0, 0.0, 0.0, 1.0]]),
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('Expected InvalidArgumentException for non-finite stop position');
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function testBrushRadialGradientRejectsNegativeRadiusAndAllowsZero(): void
+    {
+        $stops = [Stop::at(0.0, Color::white()), Stop::at(1.0, Color::black())];
+        $zero = Brush::radialGradient(10.0, 10.0, 0.0, $stops);
+        // @phpstan-ignore property.notFound
+        $this->assertSame(0.0, $zero->toCData()->OuterRadius);
+
+        $this->expectException(\InvalidArgumentException::class);
+        Brush::radialGradient(10.0, 10.0, -1.0, $stops);
+    }
+
+    public function testBrushGradientsNormalizeNonSequentialStopKeys(): void
+    {
+        $linear = Brush::linearGradient(0.0, 0.0, 100.0, 0.0, [
+            2 => Stop::at(0.0, Color::rgb(0xFF_0000)),
+            7 => [1.0, 0.0, 0.0, 1.0, 1.0],
+        ]);
+        $lc = $linear->toCData();
+        // @phpstan-ignore property.notFound
+        $this->assertSame(2, $lc->NumStops);
+        // @phpstan-ignore property.notFound
+        $this->assertSame(0.0, $lc->Stops[0]->Pos);
+        // @phpstan-ignore property.notFound
+        $this->assertSame(1.0, $lc->Stops[1]->Pos);
+
+        $radial = Brush::radialGradient(50.0, 50.0, 25.0, [
+            5 => Stop::at(0.2, Color::white()),
+            9 => Stop::at(0.8, Color::black()),
+        ]);
+        $rc = $radial->toCData();
+        // @phpstan-ignore property.notFound
+        $this->assertSame(2, $rc->NumStops);
+        // @phpstan-ignore property.notFound
+        $this->assertEqualsWithDelta(0.2, $rc->Stops[0]->Pos, 1e-9);
+        // @phpstan-ignore property.notFound
+        $this->assertEqualsWithDelta(0.8, $rc->Stops[1]->Pos, 1e-9);
+    }
+
+    // ========================================================================
+    // STROKE PARAMS VALIDATION & DASH RESET
+    // ========================================================================
+
+    /** @return list<array{float}> */
+    public static function invalidPositiveFloats(): array
+    {
+        return [[0.0], [-1.0], [\NAN], [\INF], [-\INF]];
+    }
+
+    #[DataProvider('invalidPositiveFloats')]
+    public function testStrokeParamsRejectsInvalidThicknessAndMiterLimit(float $bad): void
+    {
+        foreach ([
+            static fn () => new StrokeParams(thickness: $bad),
+            static fn () => StrokeParams::solid($bad),
+            static fn () => StrokeParams::solid()->withThickness($bad),
+            static fn () => new StrokeParams(miterLimit: $bad),
+            static fn () => StrokeParams::solid()->withMiterLimit($bad),
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('Expected InvalidArgumentException for invalid thickness/miterLimit');
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    #[DataProvider('nonFiniteFloats')]
+    public function testStrokeParamsRejectsNonFiniteDashPhase(float $bad): void
+    {
+        foreach ([
+            static fn () => new StrokeParams(dashPhase: $bad),
+            static fn () => StrokeParams::solid()->withDashed([2.0, 2.0], $bad),
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('Expected InvalidArgumentException for non-finite dashPhase');
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function testStrokeParamsValidatesDashesAndAllowsZeroDash(): void
+    {
+        $zeroDash = new StrokeParams(dashes: [0.0, 4.0]);
+        $this->assertSame([0.0, 4.0], $zeroDash->dashes);
+
+        foreach ([-1.0, \NAN, \INF, -\INF] as $badDash) {
+            foreach ([
+                static fn () => new StrokeParams(dashes: [4.0, $badDash]),
+                static fn () => StrokeParams::solid()->withDashed([$badDash]),
+            ] as $call) {
+                try {
+                    $call();
+                    $this->fail('Expected InvalidArgumentException for invalid dash length');
+                } catch (\InvalidArgumentException) {
+                    $this->addToAssertionCount(1);
+                }
+            }
+        }
+    }
+
+    public function testStrokeParamsWithDashedEmptyResetsToSolid(): void
+    {
+        $dashed = StrokeParams::solid(2.0)->withDashed([6.0, 3.0], 1.5);
+        $reset = $dashed->withDashed([]);
+        $cdata = $reset->toCData();
+
+        $this->assertSame([], $reset->dashes);
+        $this->assertSame(0.0, $reset->dashPhase);
+        // @phpstan-ignore property.notFound
+        $this->assertSame(0, $cdata->NumDashes);
+        // @phpstan-ignore property.notFound
+        $this->assertTrue(\FFI::isNull($cdata->Dashes));
+    }
+
+    // ========================================================================
+    // MATRIX INVERT & *AROUND TRANSFORM ASSERTIONS
+    // ========================================================================
+
+    public function testMatrixInvertRejectsSingularAndPreservesInvolutions(): void
+    {
+        // General affine transform inverts transformed points back to the original.
+        $m = new Matrix()
+            ->scale(2.0, 4.0)
+            ->translate(10.0, -5.0);
+        [$tx, $ty] = $m->transformPoint(3.0, 7.0);
+        $m->invert();
+        $this->assertEqualsWithDelta([3.0, 7.0], $m->transformPoint($tx, $ty), 1e-9);
+
+        // Reflection involution (M * M == I).
+        $reflection = new Matrix()->scale(-1.0, 1.0);
+        $this->assertSame($reflection, $reflection->invert());
+        $this->assertEqualsWithDelta([-3.0, 4.0], $reflection->transformPoint(3.0, 4.0), 1e-9);
+
+        // 180-degree rotation involution (M * M == I).
+        $halfTurn = new Matrix()->rotate(\M_PI);
+        $this->assertSame($halfTurn, $halfTurn->invert());
+        $this->assertEqualsWithDelta([-3.0, -4.0], $halfTurn->transformPoint(3.0, 4.0), 1e-9);
+
+        // Singular matrix throws RuntimeException.
+        $singular = new Matrix()->scale(0.0, 1.0);
+        $this->expectException(\RuntimeException::class);
+        $singular->invert();
+    }
+
+    public function testMatrixAroundTransformsKeepPivotFixedAndMapOffCenterPoints(): void
+    {
+        $scale = new Matrix()->scaleAround(10.0, 20.0, 2.0, 3.0);
+        $this->assertEqualsWithDelta([10.0, 20.0], $scale->transformPoint(10.0, 20.0), 1e-9);
+        $this->assertEqualsWithDelta([20.0, 32.0], $scale->transformPoint(15.0, 24.0), 1e-9);
+
+        $rotate = new Matrix()->rotateAround(10.0, 20.0, \M_PI / 2);
+        $this->assertEqualsWithDelta([10.0, 20.0], $rotate->transformPoint(10.0, 20.0), 1e-9);
+        $this->assertEqualsWithDelta([10.0, 25.0], $rotate->transformPoint(15.0, 20.0), 1e-9);
+
+        // tan(pi/4) == 1.0: x' = x + (y - cy) * tan(xamount)
+        $skew = new Matrix()->skewAround(10.0, 20.0, \M_PI / 4, 0.0);
+        $this->assertEqualsWithDelta([10.0, 20.0], $skew->transformPoint(10.0, 20.0), 1e-9);
+        $this->assertEqualsWithDelta([14.0, 24.0], $skew->transformPoint(10.0, 24.0), 1e-9);
+    }
+
+    // ========================================================================
+    // PATH ARCTO, ROUNDEDRECT(r <= 0), AND QUADTO BOUNDARY TESTS
+    // ========================================================================
+
+    public function testPathArcToBuildsPositiveAndNegativeSweeps(): void
+    {
+        $path = new Path();
+        $result = $path
+            ->newFigure(10.0, 10.0)
+            ->arcTo(50.0, 50.0, 25.0, 0.0, \M_PI / 2, false)
+            ->arcTo(50.0, 50.0, 25.0, \M_PI / 2, \M_PI / 2, true)
+            ->end();
+
+        $this->assertSame($path, $result);
+        $this->assertFalse(\FFI::isNull($path->drawingHandle()));
+    }
+
+    public function testPathRoundedRectWithNonPositiveRadiusFallsBackToRect(): void
+    {
+        foreach ([0.0, -5.0] as $radius) {
+            $path = new Path();
+            $this->assertSame($path, $path->roundedRect(0.0, 0.0, 40.0, 20.0, $radius));
+            // Fallback calls rect(), which leaves current point undefined for quadTo().
+            try {
+                $path->quadTo(10.0, 10.0, 20.0, 20.0);
+                $this->fail('Expected LogicException after roundedRect(r <= 0)');
+            } catch (\LogicException) {
+                $this->addToAssertionCount(1);
+            }
+            $path->end();
+            $this->assertFalse(\FFI::isNull($path->drawingHandle()));
+        }
+    }
+
+    public function testPathQuadToRejectsUndefinedCurrentPointAfterPointClearingOps(): void
+    {
+        $builders = [
+            'closeFigure' => static fn (Path $p): Path => $p->newFigure(0.0, 0.0)->lineTo(10.0, 0.0)->closeFigure(),
+            'rect' => static fn (Path $p): Path => $p->newFigure(0.0, 0.0)->rect(0.0, 0.0, 10.0, 10.0),
+            'arc' => static fn (Path $p): Path => $p->arc(10.0, 10.0, 5.0, 0.0, \M_PI),
+            'arcTo' => static fn (Path $p): Path => $p->newFigure(0.0, 0.0)->arcTo(10.0, 10.0, 5.0, 0.0, \M_PI / 2),
+        ];
+
+        foreach ($builders as $op => $build) {
+            $path = $build(new Path());
+            try {
+                $path->quadTo(5.0, 5.0, 10.0, 0.0);
+                $this->fail("Expected LogicException for quadTo() after {$op}()");
+            } catch (\LogicException) {
+                $this->addToAssertionCount(1);
+            } finally {
+                $path->free();
+            }
+        }
+
+        // lineTo() and bezierTo() preserve a defined current point for quadTo().
+        $valid = new Path()
+            ->newFigure(0.0, 0.0)
+            ->lineTo(10.0, 0.0)
+            ->quadTo(15.0, 10.0, 20.0, 0.0)
+            ->bezierTo(25.0, 10.0, 30.0, 10.0, 35.0, 0.0)
+            ->quadTo(40.0, 10.0, 45.0, 0.0)
+            ->end();
+        $this->assertFalse(\FFI::isNull($valid->drawingHandle()));
     }
 }

@@ -13,7 +13,7 @@ class ColorButton extends Generated\ColorButton implements HasValue
     /** The selected color, for generic binding. */
     public function value(): Color
     {
-        return $this->getColor();
+        return $this->color();
     }
 
     /** Set the color from a {@see Color} or an `[r,g,b(,a)]` array. */
@@ -36,10 +36,9 @@ class ColorButton extends Generated\ColorButton implements HasValue
     }
 
     /**
-     * The currently selected color as a {@see Color}, wrapping the generated
-     * output-pointer getter.
+     * The currently selected color as a {@see Color}.
      */
-    public function getColor(): Color
+    public function color(): Color
     {
         $ffi = Ffi::get();
         $r = $ffi->new('double');
@@ -47,7 +46,7 @@ class ColorButton extends Generated\ColorButton implements HasValue
         $b = $ffi->new('double');
         $a = $ffi->new('double');
 
-        $this->color($r, $g, $b, $a);
+        $ffi->uiColorButtonColor($this->handle(), \FFI::addr($r), \FFI::addr($g), \FFI::addr($b), \FFI::addr($a));
 
         return Color::rgba($r->cdata, $g->cdata, $b->cdata, $a->cdata);
     }

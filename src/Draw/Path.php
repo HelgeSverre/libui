@@ -92,27 +92,10 @@ final class Path
         return $this;
     }
 
-    public function addRectangle(float $x, float $y, float $width, float $height): self
-    {
-        Ffi::get()->uiDrawPathAddRectangle($this->mutableHandle(), $x, $y, $width, $height);
-        $this->curX = null;
-        $this->curY = null;
-        return $this;
-    }
-
-    /** Add a rectangle figure. Alias of {@see addRectangle()}. */
+    /** Add a rectangle figure. */
     public function rect(float $x, float $y, float $width, float $height): self
     {
-        return $this->addRectangle($x, $y, $width, $height);
-    }
-
-    /**
-     * Start a new figure on an arc (angles in radians, clockwise; $negative
-     * sweeps the other way). Combine with closeFigure() for a filled wedge.
-     */
-    public function newFigureWithArc(float $xCenter, float $yCenter, float $radius, float $startAngle, float $sweep, bool $negative = false): self
-    {
-        Ffi::get()->uiDrawPathNewFigureWithArc($this->mutableHandle(), $xCenter, $yCenter, $radius, $startAngle, $sweep, (int) $negative);
+        Ffi::get()->uiDrawPathAddRectangle($this->mutableHandle(), $x, $y, $width, $height);
         $this->curX = null;
         $this->curY = null;
         return $this;
@@ -138,11 +121,14 @@ final class Path
 
     /**
      * Start a new figure on an arc (angles in radians, clockwise; $negative
-     * sweeps the other way). Alias of {@see newFigureWithArc()}.
+     * sweeps the other way). Combine with closeFigure() for a filled wedge.
      */
     public function arc(float $xCenter, float $yCenter, float $radius, float $startAngle, float $sweep, bool $negative = false): self
     {
-        return $this->newFigureWithArc($xCenter, $yCenter, $radius, $startAngle, $sweep, $negative);
+        Ffi::get()->uiDrawPathNewFigureWithArc($this->mutableHandle(), $xCenter, $yCenter, $radius, $startAngle, $sweep, (int) $negative);
+        $this->curX = null;
+        $this->curY = null;
+        return $this;
     }
 
     /** A standalone line segment as its own figure. */
@@ -156,7 +142,7 @@ final class Path
     /** A full circle as a closed figure (single 0..2π arc). */
     public function circle(float $cx, float $cy, float $radius): self
     {
-        $this->newFigureWithArc($cx, $cy, $radius, 0.0, 2 * \M_PI, false);
+        $this->arc($cx, $cy, $radius, 0.0, 2 * \M_PI, false);
         $this->closeFigure();
         return $this;
     }
@@ -188,7 +174,7 @@ final class Path
     {
         $r = min($radius, min($width, $height) / 2.0);
         if ($r <= 0.0) {
-            return $this->addRectangle($x, $y, $width, $height);
+            return $this->rect($x, $y, $width, $height);
         }
 
         $right = $x + $width;

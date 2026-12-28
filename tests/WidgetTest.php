@@ -16,11 +16,13 @@ use Libui\FontButton;
 use Libui\Form;
 use Libui\Generated\Enum\Align;
 use Libui\Generated\Enum\At;
-use Libui\Generated\MenuItem;
 use Libui\Grid;
 use Libui\Menu;
+use Libui\MenuItem;
+use Libui\ProgressBar;
 use Libui\RadioButtons;
 use Libui\Separator;
+use Libui\Slider;
 use Libui\Tab;
 use Libui\Text\FontDescriptor;
 use PHPUnit\Framework\Attributes\Group;
@@ -73,7 +75,7 @@ final class WidgetTest extends LibuiTestCase
         $picker = new DateTimePicker();
         $picker->setValue(new \DateTimeImmutable('2026-06-21 14:30:45'));
 
-        $got = $picker->getValue();
+        $got = $picker->value();
 
         $this->assertInstanceOf(\DateTimeImmutable::class, $got);
         $this->assertSame('2026-06-21 14:30:45', $got->format('Y-m-d H:i:s'));
@@ -103,10 +105,10 @@ final class WidgetTest extends LibuiTestCase
         $this->assertFalse(\FFI::isNull($button->handle()));
     }
 
-    public function testFontButtonGetFontReturnsTypedDescriptor(): void
+    public function testFontButtonFontReturnsTypedDescriptor(): void
     {
         $button = new FontButton();
-        $font = $button->getFont();
+        $font = $button->font();
 
         $this->assertInstanceOf(FontDescriptor::class, $font);
         $this->assertNotSame('', $font->family()); // a default font is selected
@@ -422,7 +424,7 @@ final class WidgetTest extends LibuiTestCase
     {
         $button = new ColorButton();
         $result = $button->setColor(Color::rgb(0x80_4020, 0.5));
-        $got = $button->getColor();
+        $got = $button->color();
 
         $this->assertSame($button, $result);
         $this->assertInstanceOf(Color::class, $got);
@@ -633,16 +635,21 @@ final class WidgetTest extends LibuiTestCase
         // Set color
         $button->setColor(1.0, 0.5, 0.25, 1.0);
 
-        // Read color back (using FFI directly for now since color() needs CData pointers)
+        $color = $button->color();
+        $this->assertEqualsWithDelta(1.0, $color->r, 0.01);
+        $this->assertEqualsWithDelta(0.5, $color->g, 0.01);
+        $this->assertEqualsWithDelta(0.25, $color->b, 0.01);
+        $this->assertEqualsWithDelta(1.0, $color->a, 0.01);
+
+        // Raw FFI call still works as well.
         $ffi = Ffi::get();
         $r = $ffi->new('double');
         $g = $ffi->new('double');
         $b = $ffi->new('double');
         $a = $ffi->new('double');
 
-        $button->color($r, $g, $b, $a);
+        $ffi->uiColorButtonColor($button->handle(), \FFI::addr($r), \FFI::addr($g), \FFI::addr($b), \FFI::addr($a));
 
-        // Verify the values were set (approximately)
         $this->assertEqualsWithDelta(1.0, $r->cdata, 0.01);
         $this->assertEqualsWithDelta(0.5, $g->cdata, 0.01);
         $this->assertEqualsWithDelta(0.25, $b->cdata, 0.01);
@@ -840,5 +847,63 @@ final class WidgetTest extends LibuiTestCase
         $this->assertSame($grid, $grid->append($button1, 0, 0, 1, 1, 0, Align::Fill, 0, Align::Fill));
         $this->assertSame($grid, $grid->append($button2, 1, 0, 1, 1, 0, Align::Fill, 0, Align::Fill));
         $this->assertFalse(\FFI::isNull($grid->handle()));
+    }
+
+    // ========================================================================
+    // PROGRESS BAR & SLIDER & FONT BUTTON GUARDS
+    // ========================================================================
+
+    public function testProgressBarSetValueAcceptsValidBoundsAndRejectsOutOfRange(): void
+    {
+        $bar = new ProgressBar();
+
+        $this->assertSame($bar, $bar->setValue(0));
+        $this->assertSame(0, $bar->value());
+        $this->assertSame($bar, $bar->setValue(50));
+        $this->assertSame(50, $bar->value());
+        $this->assertSame($bar, $bar->setValue(100));
+        $this->assertSame(100, $bar->value());
+        $this->assertSame($bar, $bar->setValue(-1));
+        $this->assertSame(-1, $bar->value());
+
+        foreach ([-2, -100, 101, \PHP_INT_MIN, \PHP_INT_MAX] as $invalid) {
+            try {
+                $bar->setValue($invalid);
+                $this->fail("Expected InvalidArgumentException for ProgressBar::setValue({$invalid}).");
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function testSliderRejectsEqualMinAndMaxOnConstructAndSetRange(): void
+    {
+        foreach ([0, 10, -5] as $same) {
+            try {
+                new Slider($same, $same);
+                $this->fail("Expected InvalidArgumentException for new Slider({$same}, {$same}).");
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        $slider = new Slider(0, 100);
+        $this->assertSame($slider, $slider->setRange(-10, 10));
+
+        try {
+            $slider->setRange(42, 42);
+            $this->fail('Expected InvalidArgumentException for Slider::setRange(42, 42).');
+        } catch (\InvalidArgumentException) {
+            $this->addToAssertionCount(1);
+        }
+    }
+
+    public function testFontButtonFontThrowsWhenDestroyed(): void
+    {
+        $button = new FontButton();
+        $button->destroy();
+
+        $this->expectException(\LogicException::class);
+        $button->font();
     }
 }

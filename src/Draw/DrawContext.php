@@ -19,7 +19,11 @@ use Libui\Text\TextLayout;
  */
 final class DrawContext
 {
+    /** Native draw contexts cannot be duplicated by PHP object cloning. */
+    private function __clone(): void {}
+
     private bool $active = true;
+    private int $saveDepth = 0;
 
     public function __construct(
         private readonly \FFI\CData $ctx,
@@ -28,7 +32,14 @@ final class DrawContext
     /** Native draw contexts expire as soon as the Area draw callback returns. @internal */
     public function invalidate(): void
     {
-        $this->active = false;
+        try {
+            while ($this->active && $this->saveDepth > 0) {
+                Ffi::get()->uiDrawRestore($this->ctx);
+                --$this->saveDepth;
+            }
+        } finally {
+            $this->active = false;
+        }
     }
 
     private function handle(): \FFI\CData
@@ -61,7 +72,7 @@ final class DrawContext
     /**
      * Build a path with $build, fill it, and free it — no manual end()/free().
      *
-     *   $ctx->fillPath(Brush::rgb(0x0F172A), fn (Path $p) => $p->addRectangle(0, 0, $w, $h));
+     *   $ctx->fillPath(Brush::rgb(0x0F172A), fn (Path $p) => $p->rect(0, 0, $w, $h));
      */
     public function fillPath(Brush|Color $paint, callable $build, DrawFillMode $fillMode = DrawFillMode::Winding): void
     {
@@ -100,7 +111,7 @@ final class DrawContext
 
     public function fillRect(float $x, float $y, float $width, float $height, Brush|Color $paint): void
     {
-        $this->fillPath($paint, static fn (Path $p) => $p->addRectangle($x, $y, $width, $height));
+        $this->fillPath($paint, static fn (Path $p) => $p->rect($x, $y, $width, $height));
     }
 
     public function strokeRect(float $x, float $y, float $width, float $height, Brush|Color $paint, ?StrokeParams $stroke = null): void
@@ -108,7 +119,7 @@ final class DrawContext
         $this->strokePath(
             $paint,
             $stroke ?? StrokeParams::solid(1.0),
-            static fn (Path $p) => $p->addRectangle($x, $y, $width, $height),
+            static fn (Path $p) => $p->rect($x, $y, $width, $height),
         );
     }
 
@@ -153,12 +164,18 @@ final class DrawContext
     public function save(): void
     {
         Ffi::get()->uiDrawSave($this->handle());
+        ++$this->saveDepth;
     }
 
     /** Pop the most recently saved clip/transform state. */
     public function restore(): void
     {
-        Ffi::get()->uiDrawRestore($this->handle());
+        $handle = $this->handle();
+        if ($this->saveDepth === 0) {
+            throw new \LogicException('Cannot restore draw state without a matching save().');
+        }
+        --$this->saveDepth;
+        Ffi::get()->uiDrawRestore($handle);
     }
 
     /** Intersect the current clip region with the given path. */
@@ -170,19 +187,13 @@ final class DrawContext
     /** Compose the given affine transform onto the current matrix. */
     public function transform(Matrix $matrix): void
     {
-        Ffi::get()->uiDrawTransform($this->handle(), $matrix->addr());
+        Ffi::get()->uiDrawTransform($this->handle(), $matrix->toCData());
     }
 
     /** Draw a laid-out text block with its top-left corner at ($x, $y). */
-    public function text(TextLayout $layout, float $x, float $y): void
-    {
-        Ffi::get()->uiDrawText($this->handle(), $layout->handle(), $x, $y);
-    }
-
-    /** Draw a laid-out text block with its top-left corner at ($x, $y). Alias of {@see text()}. */
     public function drawText(TextLayout $layout, float $x, float $y): void
     {
-        $this->text($layout, $x, $y);
+        Ffi::get()->uiDrawText($this->handle(), $layout->handle(), $x, $y);
     }
 
     /**
@@ -206,9 +217,9 @@ final class DrawContext
         $string = new AttributedString();
         $layout = null;
         try {
-            $string->append($text, Attribute::fromColor(Color::from($color)));
+            $string->append($text, Attribute::color(Color::from($color)));
             $layout = new TextLayout($string, $font, $width ?? 1.0e6, $align);
-            $this->text($layout, $x, $y);
+            $this->drawText($layout, $x, $y);
         } finally {
             $layout?->free();
             $string->free();

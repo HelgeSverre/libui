@@ -27,6 +27,7 @@ class Window extends Control
     public function __construct(string $title, int $width, int $height, bool $hasMenubar)
     {
         \Libui\Ffi::assertInitialized();
+        \Libui\Ffi::assertUtf8($title);
         $this->initializeHandle(\Libui\Ffi::get()->uiNewWindow($title, $width, $height, (int) $hasMenubar));
     }
 
@@ -52,22 +53,8 @@ class Window extends Control
      */
     public function setTitle(string $title): static
     {
+        \Libui\Ffi::assertUtf8($title);
         \Libui\Ffi::get()->uiWindowSetTitle($this->handle(), $title);
-        return $this;
-    }
-
-    /**
-     * Gets the window position. Coordinates are measured from the top left corner of the screen.
-     *
-     * @param \FFI\CData $x Output pointer written by libui.
-     * @param \FFI\CData $y Output pointer written by libui.
-     * @note This method may return inaccurate or dummy values on Unix platforms.
-     *
-     * libui: uiWindowPosition
-     */
-    public function position(\FFI\CData $x, \FFI\CData $y): static
-    {
-        \Libui\Ffi::get()->uiWindowPosition($this->handle(), \FFI::addr($x), \FFI::addr($y));
         return $this;
     }
 
@@ -106,21 +93,6 @@ class Window extends Control
             }
         });
         \Libui\Ffi::get()->uiWindowOnPositionChanged($this->handle(), $fn, null);
-        return $this;
-    }
-
-    /**
-     * Gets the window content size.
-     *
-     * @param \FFI\CData $width Output pointer written by libui.
-     * @param \FFI\CData $height Output pointer written by libui.
-     * @note The content size does NOT include window decorations like menus or title bars.
-     *
-     * libui: uiWindowContentSize
-     */
-    public function contentSize(\FFI\CData $width, \FFI\CData $height): static
-    {
-        \Libui\Ffi::get()->uiWindowContentSize($this->handle(), \FFI::addr($width), \FFI::addr($height));
         return $this;
     }
 
@@ -376,18 +348,6 @@ class Window extends Control
     {
         \Libui\Ffi::get()->uiWindowSetTitlebar($this->handle(), $titlebar === null ? null : \Libui\Ffi::control($titlebar->asControl()));
         return $this;
-    }
-
-    /**
-     * Returns the window's corner style.
-     *
-     * @return \Libui\Generated\Enum\WindowCornerStyle the current uiWindowCornerStyle.
-     *
-     * libui: uiWindowGetCornerStyle
-     */
-    public function getCornerStyle(): \Libui\Generated\Enum\WindowCornerStyle
-    {
-        return \Libui\Generated\Enum\WindowCornerStyle::from(\Libui\Ffi::get()->uiWindowGetCornerStyle($this->handle()));
     }
 
     /**

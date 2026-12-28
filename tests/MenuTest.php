@@ -8,6 +8,7 @@ use Libui\Control;
 use Libui\Exception\MenuOrderException;
 use Libui\Menu;
 use Libui\MenuItem;
+use Libui\Tests\Support\SwallowFilter;
 use Libui\Window;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
@@ -15,7 +16,7 @@ use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 
 /**
  * Tests for the hardened Menu facade: menu-ordering enforcement and the clean
- * single-argument onClick handler.
+ * single-argument onClicked handler.
  *
  * Every test that creates a real libui menu (or a Window then a menu) runs in a
  * separate process: libui finalizes its menu list at first window creation and
@@ -30,6 +31,7 @@ final class MenuTest extends LibuiTestCase
     protected function setUp(): void
     {
         Window::resetMenuLock();
+        Menu::resetStandardItems();
     }
 
     #[RunInSeparateProcess]
@@ -78,57 +80,61 @@ final class MenuTest extends LibuiTestCase
 
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
-    public function testMenuItemOnClickReturnsThisForChaining(): void
+    public function testMenuItemOnClickedReturnsThisForChaining(): void
     {
         $menu = new Menu('File');
         $item = $menu->appendItem('X');
 
-        $this->assertSame($item, $item->onClick(static fn () => null));
+        $this->assertSame($item, $item->onClicked(static fn () => null));
     }
 
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
-    public function testMenuItemOnClickAcceptsSingleArgHandler(): void
+    public function testMenuItemOnClickedPassesOnlyMenuItem(): void
     {
         $menu = new Menu('File');
         $item = $menu->appendItem('Y');
 
-        // Binding a single-arg handler must succeed and return the same item.
-        $this->assertSame($item, $item->onClick(static fn (MenuItem $i) => null));
+        $receivedArgs = null;
+        $this->assertSame($item, $item->onClicked(static function (MenuItem ...$args) use (&$receivedArgs): void {
+            $receivedArgs = $args;
+        }));
+
+        $callbacks = Control::retainedCallbacks();
+        $trampoline = $callbacks[\count($callbacks) - 1];
+        $trampoline(null, null, null);
+
+        $this->assertSame([$item], $receivedArgs);
     }
 
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
-    public function testAppendItemWithInlineOnClickReturnsMenuItem(): void
+    public function testAppendItemWithInlineOnClickedReturnsMenuItem(): void
     {
         $menu = new Menu('File');
-        $item = $menu->appendItem('Open', static fn (MenuItem $i) => null);
+        $item = $menu->appendItem('Open', onClicked: static fn (MenuItem $i) => null);
 
         $this->assertInstanceOf(MenuItem::class, $item);
     }
 
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
-    public function testAppendCheckItemWithInlineOnClickReturnsMenuItem(): void
+    public function testAppendCheckItemWithInlineOnClickedReturnsMenuItem(): void
     {
         $menu = new Menu('View');
-        $item = $menu->appendCheckItem('Toolbar', static fn (MenuItem $i) => null);
+        $item = $menu->appendCheckItem('Toolbar', onClicked: static fn (MenuItem $i) => null);
 
         $this->assertInstanceOf(MenuItem::class, $item);
     }
 
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
-    public function testStandardItemsReturnHandWrappedMenuItemWithOnClick(): void
+    public function testStandardItemsReturnHandWrappedMenuItemWithOnClicked(): void
     {
         // Regression: appendQuitItem/About/Preferences must return the hand-written
-        // MenuItem (which has onClick), not Generated\MenuItem — otherwise wiring a
-        // handler on a standard item is a fatal "undefined method onClick". Examples
-        // aren't analysed by PHPStan, so this guards it from the test suite.
+        // MenuItem (which has onClicked), not Generated\MenuItem.
         $menu = new Menu('App');
 
-        // assertInstanceOf is the guard: a regressed Generated\MenuItem (no onClick)
-        // would NOT satisfy the hand-written Libui\MenuItem type.
         foreach ([$menu->appendQuitItem(), $menu->appendPreferencesItem(), $menu->appendAboutItem()] as $item) {
             $this->assertInstanceOf(MenuItem::class, $item);
         }
@@ -136,18 +142,36 @@ final class MenuTest extends LibuiTestCase
 
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
-    public function testOnClickHandlerExceptionIsCaughtNotFatal(): void
+    public function testOnClickedHandlerExceptionIsCaughtNotFatal(): void
     {
         $menu = new Menu('File');
         $item = $menu->appendItem('Boom');
+        $invoked = false;
 
-        // Binding a throwing handler must not throw at bind time; the actual
-        // invocation (which needs the event loop) swallows the exception.
-        $result = $item->onClick(static function (MenuItem $i): void {
+        // Binding a throwing handler must not throw at bind time; invoking the
+        // trampoline swallows the exception instead of unwinding into C.
+        $result = $item->onClicked(static function (MenuItem $i) use (&$invoked): void {
+            $invoked = true;
             throw new \RuntimeException('boom');
         });
 
         $this->assertSame($item, $result, 'Binding a throwing handler should not throw');
+
+        if (! in_array('libui.swallow', stream_get_filters(), true)) {
+            stream_filter_register('libui.swallow', SwallowFilter::class);
+        }
+        $filter = stream_filter_append(\STDERR, 'libui.swallow', \STREAM_FILTER_WRITE);
+        try {
+            $callbacks = Control::retainedCallbacks();
+            $trampoline = $callbacks[\count($callbacks) - 1];
+            $trampoline(null, null, null);
+        } finally {
+            if ($filter !== false) {
+                stream_filter_remove($filter);
+            }
+        }
+
+        $this->assertTrue($invoked, 'Throwing handler should have run and had its exception caught');
     }
 
     #[RunInSeparateProcess]
@@ -178,18 +202,10 @@ final class MenuTest extends LibuiTestCase
 
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
-    public function testQuitItemRejectsOnClickAndOnClicked(): void
+    public function testQuitItemRejectsOnClicked(): void
     {
         $menu = new Menu('App');
         $quit = $menu->appendQuitItem();
-
-        try {
-            $quit->onClick(static fn () => null);
-            $this->fail('Expected LogicException when calling onClick() on a Quit item.');
-        } catch (\LogicException $e) {
-            $this->assertStringContainsString('App::onShouldQuit()', $e->getMessage());
-            $this->assertStringContainsString('Ffi::onShouldQuit()', $e->getMessage());
-        }
 
         try {
             $quit->onClicked(static fn () => null);
@@ -229,19 +245,19 @@ final class MenuTest extends LibuiTestCase
 
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
-    public function testPreferencesAndAboutItemsAcceptInlineOnClick(): void
+    public function testPreferencesAndAboutItemsAcceptInlineOnClicked(): void
     {
         $menu = new Menu('App');
         $receivedPrefs = null;
         $receivedAbout = null;
 
-        $prefs = $menu->appendPreferencesItem(static function (MenuItem $item) use (&$receivedPrefs): void {
+        $prefs = $menu->appendPreferencesItem(onClicked: static function (MenuItem $item) use (&$receivedPrefs): void {
             $receivedPrefs = $item;
         });
         $callbacksAfterPrefs = Control::retainedCallbacks();
         $prefsTrampoline = $callbacksAfterPrefs[\count($callbacksAfterPrefs) - 1];
 
-        $about = $menu->appendAboutItem(static function (MenuItem $item) use (&$receivedAbout): void {
+        $about = $menu->appendAboutItem(onClicked: static function (MenuItem $item) use (&$receivedAbout): void {
             $receivedAbout = $item;
         });
         $callbacksAfterAbout = Control::retainedCallbacks();
@@ -252,5 +268,96 @@ final class MenuTest extends LibuiTestCase
 
         $this->assertSame($prefs, $receivedPrefs);
         $this->assertSame($about, $receivedAbout);
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testDuplicateStandardItemsAreRejectedAcrossMenus(): void
+    {
+        $menuA = new Menu('App');
+        $menuB = new Menu('Help');
+
+        $menuA->appendQuitItem();
+        $menuA->appendPreferencesItem();
+        $menuA->appendAboutItem();
+
+        foreach ([
+            'same menu quit' => $menuA->appendQuitItem(...),
+            'second menu quit' => $menuB->appendQuitItem(...),
+            'same menu prefs' => $menuA->appendPreferencesItem(...),
+            'second menu prefs' => $menuB->appendPreferencesItem(...),
+            'same menu about' => $menuA->appendAboutItem(...),
+            'second menu about' => $menuB->appendAboutItem(...),
+        ] as $case => $call) {
+            try {
+                $call();
+                $this->fail("Expected LogicException for duplicate standard item ({$case}).");
+            } catch (\LogicException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testCheckedAndSetCheckedRejectNonCheckItemsAndWorkOnCheckItems(): void
+    {
+        $menu = new Menu('File');
+        $regular = $menu->appendItem('Open');
+        $quit = $menu->appendQuitItem();
+        $prefs = $menu->appendPreferencesItem();
+        $about = $menu->appendAboutItem();
+        $check = $menu->appendCheckItem('Word Wrap');
+
+        foreach ([$regular, $quit, $prefs, $about] as $nonCheck) {
+            try {
+                $nonCheck->checked();
+                $this->fail('Expected LogicException from checked() on non-check MenuItem.');
+            } catch (\LogicException) {
+                $this->addToAssertionCount(1);
+            }
+            try {
+                $nonCheck->setChecked(true);
+                $this->fail('Expected LogicException from setChecked() on non-check MenuItem.');
+            } catch (\LogicException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        $this->assertFalse($check->checked());
+        $this->assertSame($check, $check->setChecked(true));
+        $this->assertTrue($check->checked());
+        $this->assertSame($check, $check->setChecked(false));
+        $this->assertFalse($check->checked());
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testMenuAndItemRejectInvalidUtf8AndEmbeddedNul(): void
+    {
+        foreach (["\xFF", "File\0Hidden"] as $bad) {
+            try {
+                new Menu($bad);
+                $this->fail('Expected InvalidArgumentException from Menu::__construct().');
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        $menu = new Menu('File');
+        foreach (["\xFF", "Open\0Hidden"] as $bad) {
+            try {
+                $menu->appendItem($bad);
+                $this->fail('Expected InvalidArgumentException from Menu::appendItem().');
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+            try {
+                $menu->appendCheckItem($bad);
+                $this->fail('Expected InvalidArgumentException from Menu::appendCheckItem().');
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
     }
 }

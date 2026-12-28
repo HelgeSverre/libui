@@ -340,6 +340,162 @@ final class WindowLifecycleTest extends TestCase
         $this->assertTrue($primary->isDestroyed());
     }
 
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testWindowRunPreconditionFailureOnDestroyedWindowDoesNotUninitSession(): void
+    {
+        Ffi::init();
+        $destroyed = new Window('Destroyed', 100, 100);
+        $alive = new Window('Alive', 100, 100);
+        $destroyed->destroy();
+
+        try {
+            $destroyed->run();
+            $this->fail('Expected LogicException when running a destroyed window.');
+        } catch (\LogicException) {
+            $this->assertTrue(Ffi::isInitialized(), 'Precondition failure must not tear down the active session.');
+            $this->assertFalse($alive->isDestroyed());
+            $this->assertSame('Alive', $alive->title());
+        } finally {
+            Ffi::uninit();
+        }
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testWindowRunRecursiveCallThrowsWithoutUninitingSession(): void
+    {
+        Ffi::init();
+        $first = new Window('First', 100, 100);
+        $second = new Window('Second', 100, 100);
+        $recursiveException = null;
+        $stillRunningAfterFailure = false;
+
+        Ffi::queueMain(static function () use ($second, &$recursiveException, &$stillRunningAfterFailure): void {
+            try {
+                $second->run();
+            } catch (\LogicException $e) {
+                $recursiveException = $e;
+            }
+            $stillRunningAfterFailure = Ffi::isMainRunning() && Ffi::isInitialized();
+            Ffi::quit();
+        });
+
+        $first->run();
+
+        $this->assertInstanceOf(\LogicException::class, $recursiveException);
+        $this->assertTrue($stillRunningAfterFailure);
+        $this->assertFalse(Ffi::isInitialized());
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testAppRunPreconditionFailureOnDestroyedWindowDoesNotUninitSession(): void
+    {
+        Ffi::init();
+        $window = new Window('Will destroy', 100, 100);
+        $other = new Window('Still alive', 100, 100);
+        $app = App::new()->window($window);
+        $window->destroy();
+
+        try {
+            $app->run();
+            $this->fail('Expected LogicException when running App with a destroyed window.');
+        } catch (\LogicException) {
+            $this->assertTrue(Ffi::isInitialized(), 'App::run() precondition failure must not tear down the session.');
+            $this->assertFalse($other->isDestroyed());
+            $this->assertSame('Still alive', $other->title());
+        } finally {
+            Ffi::uninit();
+        }
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testAppRunRecursiveCallThrowsWithoutUninitingSession(): void
+    {
+        Ffi::init();
+        $first = new Window('First', 100, 100);
+        $second = new Window('Second', 100, 100);
+        $recursiveException = null;
+        $stillRunningAfterFailure = false;
+
+        Ffi::queueMain(static function () use ($second, &$recursiveException, &$stillRunningAfterFailure): void {
+            try {
+                App::new()->window($second)->run();
+            } catch (\LogicException $e) {
+                $recursiveException = $e;
+            }
+            $stillRunningAfterFailure = Ffi::isMainRunning() && Ffi::isInitialized();
+            Ffi::quit();
+        });
+
+        App::new()->window($first)->run();
+
+        $this->assertInstanceOf(\LogicException::class, $recursiveException);
+        $this->assertTrue($stillRunningAfterFailure);
+        $this->assertFalse(Ffi::isInitialized());
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testWindowRunHandlesSelfDestroyInsideOnClosingCallback(): void
+    {
+        Ffi::init();
+        $window = new Window('Self destroy', 100, 100);
+        $onCloseCount = 0;
+        $trampolineReturn = null;
+
+        $window->onClosing(static function (Window $w): bool {
+            $w->destroy();
+            return true;
+        });
+        $window->onClose(static function () use (&$onCloseCount): void {
+            ++$onCloseCount;
+        });
+
+        Ffi::queueMain(static function () use (&$trampolineReturn): void {
+            $callbacks = Control::retainedCallbacks();
+            $trampoline = $callbacks[\count($callbacks) - 1];
+            $trampolineReturn = $trampoline(null, null);
+        });
+
+        $afterCloseRan = false;
+        $window->run(static function () use (&$afterCloseRan): void {
+            $afterCloseRan = true;
+        });
+
+        // Must return 0 to C so libui does not double-destroy an already-destroyed window.
+        $this->assertSame(0, $trampolineReturn);
+        $this->assertSame(1, $onCloseCount);
+        $this->assertTrue($afterCloseRan);
+        $this->assertTrue($window->isDestroyed());
+        $this->assertFalse(Ffi::isInitialized());
+    }
+
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testWindowRunStillUninitsWhenAfterCloseThrows(): void
+    {
+        Ffi::init();
+        $window = new Window('AfterClose throws', 100, 100);
+        Ffi::queueMain(Ffi::quit(...));
+
+        $caught = null;
+        try {
+            $window->run(static function (): void {
+                throw new \RuntimeException('afterClose failure');
+            });
+        } catch (\RuntimeException $e) {
+            $caught = $e;
+        }
+
+        $this->assertInstanceOf(\RuntimeException::class, $caught);
+        $this->assertSame('afterClose failure', $caught->getMessage());
+        $this->assertTrue($window->isDestroyed());
+        $this->assertFalse(Ffi::isInitialized(), 'Ffi::uninit() must still run when $afterClose throws.');
+    }
+
     private static function triggerNativeClose(Window $window): void
     {
         if (PHP_OS_FAMILY === 'Windows') {

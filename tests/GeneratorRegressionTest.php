@@ -6,7 +6,10 @@ namespace Libui\Tests;
 
 use Libui\Button;
 use Libui\Ffi;
-use Libui\Generated\Ui;
+use Libui\Generated\ColorButton as GeneratedColorButton;
+use Libui\Generated\DateTimePicker as GeneratedDateTimePicker;
+use Libui\Generated\FontButton as GeneratedFontButton;
+use Libui\Generated\MenuItem as GeneratedMenuItem;
 use Libui\Generated\Window as GeneratedWindow;
 use Libui\Window;
 use PHPUnit\Framework\Attributes\Group;
@@ -54,11 +57,11 @@ final class GeneratorRegressionTest extends LibuiTestCase
         $width = $ffi->new('int');
         $height = $ffi->new('int');
 
-        // Would throw "expecting 'int*', found 'int'" if the generator regressed.
-        $window->contentSize($width, $height);
+        $ffi->uiWindowContentSize($window->handle(), \FFI::addr($width), \FFI::addr($height));
 
         $this->assertSame(300, $width->cdata);
         $this->assertSame(200, $height->cdata);
+        $this->assertSame([300, 200], $window->contentSize());
     }
 
     public function testWindowPositionOutPointerDoesNotThrow(): void
@@ -69,10 +72,11 @@ final class GeneratorRegressionTest extends LibuiTestCase
         $x = $ffi->new('int');
         $y = $ffi->new('int');
 
-        $window->position($x, $y);
+        $ffi->uiWindowPosition($window->handle(), \FFI::addr($x), \FFI::addr($y));
 
         $this->assertIsInt($x->cdata);
         $this->assertIsInt($y->cdata);
+        $this->assertSame([$x->cdata, $y->cdata], $window->position());
     }
 
     public function testEveryGeneratedCallbackSetterIsGuarded(): void
@@ -209,15 +213,41 @@ final class GeneratorRegressionTest extends LibuiTestCase
         }
     }
 
-    public function testFacadeDialogParentParamsAreTypedAsWindow(): void
+    public function testEmptyFacadeFuncsOmitsStaticFacadeFile(): void
     {
-        foreach (['openFile', 'openFolder', 'saveFile', 'msgBox', 'msgBoxError'] as $methodName) {
-            $method = new \ReflectionMethod(Ui::class, $methodName);
-            $parentParam = $method->getParameters()[0];
-            $type = $parentParam->getType();
+        $this->assertFileDoesNotExist(Ffi::root() . '/src/Generated/Ui.php');
+    }
 
-            $this->assertInstanceOf(\ReflectionNamedType::class, $type);
-            $this->assertSame(Window::class, $type->getName(), "Ui::{$methodName}() must require Libui\\Window");
+    public function testSkippedMethodsAreOmittedFromGeneratedClassesButKeptInFfiContracts(): void
+    {
+        $this->assertFalse(new \ReflectionClass(GeneratedWindow::class)->hasMethod('contentSize'));
+        $this->assertFalse(new \ReflectionClass(GeneratedWindow::class)->hasMethod('position'));
+        $this->assertFalse(new \ReflectionClass(GeneratedColorButton::class)->hasMethod('color'));
+        $this->assertFalse(new \ReflectionClass(GeneratedFontButton::class)->hasMethod('font'));
+        $this->assertFalse(new \ReflectionClass(GeneratedDateTimePicker::class)->hasMethod('time'));
+        $this->assertFalse(new \ReflectionClass(GeneratedDateTimePicker::class)->hasMethod('setTime'));
+        $this->assertFalse(new \ReflectionClass(GeneratedMenuItem::class)->hasMethod('onClicked'));
+
+        $skippedCFunctions = [
+            'uiWindowContentSize',
+            'uiWindowPosition',
+            'uiWindowGetCornerStyle',
+            'uiColorButtonColor',
+            'uiFontButtonFont',
+            'uiDateTimePickerTime',
+            'uiDateTimePickerSetTime',
+            'uiMenuItemOnClicked',
+        ];
+
+        foreach ([Ffi::root() . '/src/Generated/FfiFunctions.php', Ffi::root() . '/stubs/FFI.php'] as $path) {
+            $source = (string) file_get_contents($path);
+            foreach ($skippedCFunctions as $cFunc) {
+                $this->assertStringContainsString(
+                    " {$cFunc}(",
+                    $source,
+                    basename($path) . " must still declare {$cFunc}()",
+                );
+            }
         }
     }
 

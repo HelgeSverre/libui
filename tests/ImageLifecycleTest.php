@@ -31,12 +31,16 @@ final class ImageLifecycleTest extends LibuiTestCase
         // A freshly constructed image is in the registry; unregister returns it
         // to our sole ownership without freeing (handle still valid).
         Lifecycle::unregisterImage($image);
-        $this->assertNotNull($image->handle(), 'unregister must not free the image');
+        $this->assertFalse(\FFI::isNull($image->handle()), 'unregister must not free the image');
 
         // Re-register so free() exercises the de-register path, then free.
         Lifecycle::registerImage($image);
         $image->free();
-        $this->assertNull($image->handle(), 'free() should null the handle');
+        $this->assertTrue($image->isFreed(), 'free() should mark the image as freed');
+
+        $this->expectException(\LogicException::class);
+        $this->expectExceptionMessage('This native image has been freed.');
+        $image->handle();
     }
 
     public function testFreeIsIdempotentAndDeRegisters(): void
@@ -95,5 +99,58 @@ final class ImageLifecycleTest extends LibuiTestCase
         // Same order as Lifecycle::freeAll(): models first, then images.
         $model->free();
         $image->free();
+    }
+
+    /**
+     * @return array{code: int, stdout: string, stderr: string}
+     */
+    private function runLifecycleSubprocess(string $mode): array
+    {
+        $descriptors = [
+            0 => ['pipe', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['pipe', 'w'],
+        ];
+
+        $proc = proc_open(
+            [\PHP_BINARY, __DIR__ . '/Fixtures/table-lifecycle.php', $mode],
+            $descriptors,
+            $pipes,
+        );
+        $this->assertIsResource($proc, 'Failed to launch lifecycle subprocess');
+
+        fclose($pipes[0]);
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = (string) stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $code = proc_close($proc);
+
+        return ['code' => $code, 'stdout' => $stdout, 'stderr' => $stderr];
+    }
+
+    public function testUnfreedImageIsSweptByLifecycleFreeAllInSubprocess(): void
+    {
+        $result = $this->runLifecycleSubprocess('image-auto');
+
+        $this->assertSame(
+            0,
+            $result['code'],
+            'Lifecycle::freeAll() must sweep live Image instances before uiUninit(); stderr: ' . $result['stderr'],
+        );
+        $this->assertSame('', $result['stderr']);
+    }
+
+    public function testTableModelFallbackImageIsSweptByLifecycleFreeAllInSubprocess(): void
+    {
+        $result = $this->runLifecycleSubprocess('fallback-image-auto');
+
+        $this->assertSame(
+            0,
+            $result['code'],
+            'Lifecycle::freeAll() must free TableModel before its lazy fallback Image; stderr: ' . $result['stderr'],
+        );
+        $this->assertStringContainsString('blank fallback', $result['stderr']);
+        $this->assertStringNotContainsString('Leaked data', $result['stderr']);
     }
 }

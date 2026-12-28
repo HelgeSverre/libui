@@ -21,7 +21,7 @@ declare(strict_types=1);
  * @phpstan-type ParsedFunction array{name: string, ret: string, params: list<ParsedParam>}
  * @phpstan-type Classification array{kind: string, name?: string, scalarOut?: bool}
  * @phpstan-type ConstructorConfig array{primary?: string|null, factories?: array<string, string>}
- * @phpstan-type GeneratorAnnotations array{skip_types: list<string>, constructors: array<string, ConstructorConfig>, bool_funcs: list<string>, flag_enums: list<string>, facade_funcs: list<string>, doc_overrides: array<string, string>, deviating_callbacks: array<string, string>}
+ * @phpstan-type GeneratorAnnotations array{skip_types: list<string>, skip_methods?: list<string>, constructors: array<string, ConstructorConfig>, bool_funcs: list<string>, flag_enums: list<string>, facade_funcs: list<string>, doc_overrides: array<string, string>, deviating_callbacks: array<string, string>}
  * @phpstan-type GeneratorContext array{enums: array<string, array<string, int>>, types: list<string>, generatedTypes: list<string>, functions: array<string, ParsedFunction>, annotations: GeneratorAnnotations, docs: array<string, DocData>}
  */
 
@@ -955,6 +955,19 @@ function writeFile(string $path, string $content): void
 }
 
 /**
+ * Extract the optional `skip_methods` list from annotations.
+ *
+ * @param array<string, mixed> $annotations
+ * @return list<string>
+ */
+function skippedMethods(array $annotations): array
+{
+    $methods = $annotations['skip_methods'] ?? [];
+
+    return is_array($methods) ? array_values(array_filter($methods, is_string(...))) : [];
+}
+
+/**
  * Build one widget method (getter/setter/action/event) or return null to skip.
  *
  * @param ParsedFunction $function
@@ -969,6 +982,9 @@ function emitMethod(array $function, string $type, array $context): ?string
     $docs = $context['docs'];
 
     $name = $function['name'];
+    if (in_array($name, skippedMethods($annotations), true)) {
+        return null;
+    }
     $methodSuffix = substr($name, strlen($type));
     if ($methodSuffix === '') {
         return null;
@@ -1026,6 +1042,12 @@ function emitMethod(array $function, string $type, array $context): ?string
                 : "        \$this->adoptChild({$child}" . ($operation === 'insert' ? ', $index' : '') . ");\n";
         }
     }
+    if (in_array($name, ['uiGridAppend', 'uiGridInsertAt'], true)) {
+        $before .=
+            "        if (\$xspan <= 0 || \$yspan <= 0) {\n"
+            . "            throw new \\InvalidArgumentException(\"Grid span must be positive, got {\$xspan}x{\$yspan}.\");\n"
+            . "        }\n";
+    }
     if (in_array($name, ['uiTabMargined', 'uiTabSetMargined'], true)) {
         $before = "        \$this->assertChildIndex(\$index);\n";
     } elseif (in_array($name, ['uiComboboxDelete', 'uiComboboxInsertAt'], true)) {
@@ -1041,6 +1063,9 @@ function emitMethod(array $function, string $type, array $context): ?string
                 ? 'bool'
                 : phpTypeForParam($classification);
         $variable = '$' . ($param['name'] ?: "a{$index}");
+        if ($classification['kind'] === 'string_borrow') {
+            $before .= "        \\Libui\\Ffi::assertUtf8({$variable});\n";
+        }
         $nullableTitlebar = $name === 'uiWindowSetTitlebar' && $param['name'] === 'titlebar';
         $nullableChild = $ownership !== null && $ownership[0] === 'replace' && $param['name'] === $ownership[1] || $nullableTitlebar;
         if ($nullableChild) {
@@ -1125,11 +1150,15 @@ function emitWidget(string $type, array $members, array $constructorConfig, arra
         $signature = [];
         $args = [];
         $docTags = [];
+        $utf8Checks = '';
         foreach ($params as $index => $param) {
             $classification = classify($param['type'], $enums, $types);
             $hasParam = str_starts_with($param['name'], 'has') && $classification['kind'] === 'int';
             $phpType = $hasParam ? 'bool' : phpTypeForParam($classification);
             $variable = '$' . ($param['name'] ?: "a{$index}");
+            if ($classification['kind'] === 'string_borrow') {
+                $utf8Checks .= "        \\Libui\\Ffi::assertUtf8({$variable});\n";
+            }
             $signature[] = "{$phpType} {$variable}";
             $args[] = $hasParam ? "(int) {$variable}" : marshalArg($classification, $variable);
             $docTags[] = methodParamDoc($primaryFn, $docs, $param, $phpType, $variable);
@@ -1141,6 +1170,7 @@ function emitWidget(string $type, array $members, array $constructorConfig, arra
             . implode(', ', $signature)
             . ")\n    {\n"
             . "        \\Libui\\Ffi::assertInitialized();\n"
+            . $utf8Checks
             . "        \$this->initializeHandle(\\Libui\\Ffi::get()->{$primaryFn}("
             . implode(', ', $args)
             . "));\n    }\n";
@@ -1153,9 +1183,13 @@ function emitWidget(string $type, array $members, array $constructorConfig, arra
         $signature = [];
         $args = [];
         $docTags = [];
+        $utf8Checks = '';
         foreach ($params as $index => $param) {
             $classification = classify($param['type'], $enums, $types);
             $variable = '$' . ($param['name'] ?: "a{$index}");
+            if ($classification['kind'] === 'string_borrow') {
+                $utf8Checks .= "        \\Libui\\Ffi::assertUtf8({$variable});\n";
+            }
             $phpType = phpTypeForParam($classification);
             $signature[] = "{$phpType} {$variable}";
             $args[] = marshalArg($classification, $variable);
@@ -1168,6 +1202,7 @@ function emitWidget(string $type, array $members, array $constructorConfig, arra
             . implode(', ', $signature)
             . "): static\n    {\n"
             . "        \\Libui\\Ffi::assertInitialized();\n"
+            . $utf8Checks
             . "        return static::wrap(\\Libui\\Ffi::get()->{$fnName}("
             . implode(', ', $args)
             . "));\n    }\n";
@@ -1289,9 +1324,13 @@ function emitFacade(array $functions, array $context): string
         $signature = [];
         $args = [];
         $docTags = [];
+        $utf8Checks = '';
         foreach ($function['params'] as $index => $param) {
             $classification = classify($param['type'], $enums, $types);
             $variable = '$' . ($param['name'] ?: "a{$index}");
+            if ($classification['kind'] === 'string_borrow') {
+                $utf8Checks .= "        \\Libui\\Ffi::assertUtf8({$variable});\n";
+            }
             $phpType =
                 $classification['kind'] === 'widget' && ($classification['name'] ?? null) === 'uiWindow'
                     ? '\\Libui\\Window'
@@ -1321,6 +1360,7 @@ function emitFacade(array $functions, array $context): string
             . "    public static function {$method}("
             . implode(', ', $signature)
             . "): {$phpReturnType}\n    {\n"
+            . $utf8Checks
             . "{$body}\n    }\n";
     }
 
@@ -1734,7 +1774,9 @@ function main(array $annotations): void
             $functions,
             array_flip($annotations['facade_funcs']),
         ));
-    writeFile(GEN_DIR . '/Ui.php', emitFacade($facadeFunctions, $context));
+    if ($facadeFunctions !== []) {
+        writeFile(GEN_DIR . '/Ui.php', emitFacade($facadeFunctions, $context));
+    }
 
     printReport(
         $parsedFunctions,

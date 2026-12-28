@@ -22,6 +22,7 @@ use Libui\Generated\Enum\TextWeight;
 use Libui\Generated\Enum\UiForEach;
 use Libui\Generated\Enum\Underline;
 use Libui\Generated\Enum\UnderlineColor;
+use Libui\Generated\Enum\WindowCornerStyle;
 use Libui\Generated\Enum\WindowResizeEdge;
 use Libui\Generated\Flags\Modifiers;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -194,6 +195,13 @@ final class EnumCompleteTest extends TestCase
         $this->assertSame(1, UiForEach::Stop->value);
     }
 
+    public function testWindowCornerStyleEnumValues(): void
+    {
+        $this->assertSame(0, WindowCornerStyle::None->value);
+        $this->assertSame(1, WindowCornerStyle::Rounded->value);
+        $this->assertSame(2, WindowCornerStyle::RoundedSmall->value);
+    }
+
     public function testWindowResizeEdgeEnumValues(): void
     {
         $this->assertSame(0, WindowResizeEdge::Left->value);
@@ -296,6 +304,7 @@ final class EnumCompleteTest extends TestCase
         $this->assertCount(4, Underline::cases());
         $this->assertSame(4, count(UnderlineColor::cases()));
         $this->assertCount(2, UiForEach::cases());
+        $this->assertCount(3, WindowCornerStyle::cases());
         $this->assertCount(8, WindowResizeEdge::cases());
         $this->assertCount(4, At::cases());
     }
@@ -433,6 +442,11 @@ final class EnumCompleteTest extends TestCase
         // UiForEach
         yield 'UiForEach::ForEachContinue' => [UiForEach::ForEachContinue->value, 0];
         yield 'UiForEach::Stop' => [UiForEach::Stop->value, 1];
+
+        // WindowCornerStyle
+        yield 'WindowCornerStyle::None' => [WindowCornerStyle::None->value, 0];
+        yield 'WindowCornerStyle::Rounded' => [WindowCornerStyle::Rounded->value, 1];
+        yield 'WindowCornerStyle::RoundedSmall' => [WindowCornerStyle::RoundedSmall->value, 2];
 
         // WindowResizeEdge
         yield 'WindowResizeEdge::Left' => [WindowResizeEdge::Left->value, 0];

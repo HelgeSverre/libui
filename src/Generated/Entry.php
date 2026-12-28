@@ -68,6 +68,7 @@ class Entry extends Control
      */
     public function setText(string $text): static
     {
+        \Libui\Ffi::assertUtf8($text);
         \Libui\Ffi::get()->uiEntrySetText($this->handle(), $text);
         return $this;
     }
@@ -141,6 +142,7 @@ class Entry extends Control
      */
     public function setPlaceholder(string $text): static
     {
+        \Libui\Ffi::assertUtf8($text);
         \Libui\Ffi::get()->uiEntrySetPlaceholder($this->handle(), $text);
         return $this;
     }

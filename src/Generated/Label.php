@@ -24,6 +24,7 @@ class Label extends Control
     public function __construct(string $text)
     {
         \Libui\Ffi::assertInitialized();
+        \Libui\Ffi::assertUtf8($text);
         $this->initializeHandle(\Libui\Ffi::get()->uiNewLabel($text));
     }
 
@@ -48,6 +49,7 @@ class Label extends Control
      */
     public function setText(string $text): static
     {
+        \Libui\Ffi::assertUtf8($text);
         \Libui\Ffi::get()->uiLabelSetText($this->handle(), $text);
         return $this;
     }

@@ -255,4 +255,79 @@ final class OwnershipRobustnessTest extends TestCase
         $this->expectException(\OutOfBoundsException::class);
         $tab->setMargined(-1, true);
     }
+
+    public function testTabInsertAtRejectsOutOfBoundsWithoutAdoptingChild(): void
+    {
+        $tab = new Tab();
+        $orphan = new Button('orphan');
+
+        foreach ([-1, 1, PHP_INT_MAX] as $badIndex) {
+            try {
+                $tab->insertAt('Bad', $badIndex, $orphan);
+                $this->fail("Expected OutOfBoundsException for Tab::insertAt({$badIndex}) on empty tab.");
+            } catch (\OutOfBoundsException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        $this->assertSame(0, $tab->numPages());
+        $tab->insertAt('First', 0, $orphan);
+        $this->assertSame(1, $tab->numPages());
+
+        $second = new Button('second');
+        foreach ([-1, 2, PHP_INT_MAX] as $badIndex) {
+            try {
+                $tab->insertAt('Bad', $badIndex, $second);
+                $this->fail("Expected OutOfBoundsException for Tab::insertAt({$badIndex}) on 1-page tab.");
+            } catch (\OutOfBoundsException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        $tab->insertAt('Second', 1, $second);
+        $this->assertSame(2, $tab->numPages());
+    }
+
+    #[DataProvider('containerKinds')]
+    public function testContainersRejectAdoptingWindowOrDestroyedChild(string $kind): void
+    {
+        $parent = $this->container($kind);
+        $foreignWindow = new Window('Foreign', 100, 100);
+        $destroyed = new Button('gone');
+        $destroyed->destroy();
+
+        foreach ([$foreignWindow, $destroyed] as $invalidChild) {
+            try {
+                $this->attach($parent, $invalidChild);
+                $this->fail("Container '{$kind}' accepted an invalid child.");
+            } catch (\LogicException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        // Container remained intact and can still accept a valid child.
+        $valid = new Button('ok');
+        $this->attach($parent, $valid);
+        $parent->destroy();
+        $this->assertTrue($valid->isDestroyed());
+        $this->assertFalse($foreignWindow->isDestroyed());
+    }
+
+    public function testContainersRejectAdoptingMenuAndMenuItem(): void
+    {
+        $menu = new Menu('Audit');
+        $item = $menu->appendItem('Action');
+        $box = new Box();
+
+        foreach ([$menu, $item] as $nonControl) {
+            try {
+                $box->append($nonControl);
+                $this->fail('Box accepted a Menu or MenuItem as a child.');
+            } catch (\LogicException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        $this->assertSame(0, $box->numChildren());
+    }
 }

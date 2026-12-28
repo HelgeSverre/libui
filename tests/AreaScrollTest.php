@@ -43,25 +43,123 @@ final class AreaScrollTest extends LibuiTestCase
         $this->assertSame($area, $result);
     }
 
-    /**
-     * beginUserWindowMove()/beginUserWindowResize() cannot be exercised here:
-     * libui's Unix/GTK backend aborts the process if they are called outside a
-     * live mouse-down handler (../unix/area.c). So we assert the public API
-     * surface via reflection instead of invoking the native calls.
-     */
-    public function testWindowDragMethodsAreDeclaredWithExpectedSignatures(): void
+    public function testBeginUserWindowMoveAndResizeThrowOutsideMouseDown(): void
     {
-        $move = new \ReflectionMethod(Area::class, 'beginUserWindowMove');
-        $this->assertTrue($move->isPublic());
-        $this->assertSame(0, $move->getNumberOfParameters());
-        $this->assertSame('void', (string) $move->getReturnType());
+        $area = $this->makeScrollingArea();
 
-        $resize = new \ReflectionMethod(Area::class, 'beginUserWindowResize');
-        $this->assertTrue($resize->isPublic());
-        $this->assertSame('void', (string) $resize->getReturnType());
-        $edge = $resize->getParameters()[0] ?? null;
-        $this->assertNotNull($edge);
-        $this->assertSame(WindowResizeEdge::class, (string) $edge->getType());
+        try {
+            $area->beginUserWindowMove();
+            $this->fail('Expected LogicException when calling beginUserWindowMove() outside mouse-down.');
+        } catch (\LogicException) {
+            $this->addToAssertionCount(1);
+        }
+
+        foreach (WindowResizeEdge::cases() as $edge) {
+            try {
+                $area->beginUserWindowResize($edge);
+                $this->fail("Expected LogicException for beginUserWindowResize({$edge->name}) outside mouse-down.");
+            } catch (\LogicException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function testScrollingAreaConstructorRejectsNegativeDimensions(): void
+    {
+        $delegate = new class extends AreaDelegate {};
+
+        foreach ([[-1, 100], [100, -1], [-10, -20]] as [$w, $h]) {
+            try {
+                Area::scrolling($delegate, $w, $h);
+                $this->fail("Expected InvalidArgumentException for Area::scrolling({$w}, {$h}).");
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        $zero = Area::scrolling($delegate, 0, 0);
+        $this->assertFalse(\FFI::isNull($zero->handle()));
+    }
+
+    public function testNonScrollingAreaRejectsSetSizeAndScrollTo(): void
+    {
+        $delegate = new class extends AreaDelegate {};
+        $area = new Area($delegate);
+
+        try {
+            $area->setSize(400, 300);
+            $this->fail('Expected LogicException from setSize() on a non-scrolling Area.');
+        } catch (\LogicException) {
+            $this->addToAssertionCount(1);
+        }
+
+        try {
+            $area->scrollTo(0.0, 0.0, 100.0, 100.0);
+            $this->fail('Expected LogicException from scrollTo() on a non-scrolling Area.');
+        } catch (\LogicException) {
+            $this->addToAssertionCount(1);
+        }
+    }
+
+    public function testSetSizeRejectsNegativeDimensions(): void
+    {
+        $area = $this->makeScrollingArea();
+
+        foreach ([[-1, 100], [100, -1], [-5, -5]] as [$w, $h]) {
+            try {
+                $area->setSize($w, $h);
+                $this->fail("Expected InvalidArgumentException for setSize({$w}, {$h}).");
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        $this->assertSame($area, $area->setSize(0, 0));
+    }
+
+    public function testScrollToRejectsNonFiniteAndNegativeDimensions(): void
+    {
+        $area = $this->makeScrollingArea();
+
+        $invalidCases = [
+            [\NAN, 0.0, 10.0, 10.0],
+            [0.0, \INF, 10.0, 10.0],
+            [0.0, 0.0, -\INF, 10.0],
+            [0.0, 0.0, 10.0, \NAN],
+            [0.0, 0.0, -1.0, 10.0],
+            [0.0, 0.0, 10.0, -0.5],
+        ];
+
+        foreach ($invalidCases as [$x, $y, $w, $h]) {
+            try {
+                $area->scrollTo($x, $y, $w, $h);
+                $this->fail('Expected InvalidArgumentException for invalid scrollTo() arguments.');
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        $this->assertSame($area, $area->scrollTo(0.0, 0.0, 0.0, 0.0));
+    }
+
+    public function testDestroyedAreaRejectsSetSizeScrollToAndWindowDrag(): void
+    {
+        $area = $this->makeScrollingArea();
+        $area->destroy();
+
+        foreach ([
+            static fn () => $area->setSize(100, 100),
+            static fn () => $area->scrollTo(0.0, 0.0, 10.0, 10.0),
+            $area->beginUserWindowMove(...),
+            static fn () => $area->beginUserWindowResize(WindowResizeEdge::BottomRight),
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('Expected LogicException on destroyed Area.');
+            } catch (\LogicException) {
+                $this->addToAssertionCount(1);
+            }
+        }
     }
 
     private function makeScrollingArea(): Area

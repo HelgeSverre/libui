@@ -45,6 +45,7 @@ final class TextLayout
         DrawTextAlign $align = DrawTextAlign::Left,
     ) {
         Ffi::assertInitialized();
+        self::assertWidth($width);
         $ffi = Ffi::get();
         $font ??= new FontDescriptor();
 
@@ -71,9 +72,17 @@ final class TextLayout
     public function setWidth(float $width): self
     {
         $this->handle();
+        self::assertWidth($width);
         $this->width = $width;
         $this->rebuild();
         return $this;
+    }
+
+    private static function assertWidth(float $width): void
+    {
+        if (! \is_finite($width)) {
+            throw new \InvalidArgumentException('Text layout width must be a finite number.');
+        }
     }
 
     public function width(): float
@@ -116,7 +125,7 @@ final class TextLayout
     {
         $params = Ffi::get()->new('uiDrawTextLayoutParams');
         $params->String = $this->string->handle();
-        $params->DefaultFont = $this->font->addr();
+        $params->DefaultFont = $this->font->toCData();
         $params->Width = $this->width;
         $params->Align = $this->align->value;
         return $params;
@@ -151,19 +160,6 @@ final class TextLayout
         $out = $ffi->new('double[2]');
         $ffi->uiDrawTextLayoutExtents($this->handle(), \FFI::addr($out[0]), \FFI::addr($out[1]));
         return [$out[0], $out[1]];
-    }
-
-    /**
-     * Get the extents as FFI \FFI\CData (the underlying C array).
-     *
-     * @deprecated Use {@see self::extents()} instead.
-     */
-    public function extentsCData(): \FFI\CData
-    {
-        $ffi = Ffi::get();
-        $out = $ffi->new('double[2]');
-        $ffi->uiDrawTextLayoutExtents($this->handle(), \FFI::addr($out[0]), \FFI::addr($out[1]));
-        return $out;
     }
 
     /** Free the native layout. Idempotent, and runs automatically on destruction. */

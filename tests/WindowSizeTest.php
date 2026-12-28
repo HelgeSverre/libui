@@ -12,25 +12,25 @@ use Libui\Window;
  */
 final class WindowSizeTest extends LibuiTestCase
 {
-    public function testGetContentSizeReturnsTwoInts(): void
+    public function testContentSizeReturnsTwoInts(): void
     {
         $window = new Window('Size', 320, 240, false);
 
-        $size = $window->getContentSize();
+        $size = $window->contentSize();
 
         $this->assertCount(2, $size);
         $this->assertArrayHasKey(0, $size);
         $this->assertArrayHasKey(1, $size);
     }
 
-    public function testGetContentSizeFallsBackToConstructedSize(): void
+    public function testContentSizeFallsBackToConstructedSize(): void
     {
         // Before layout (no show()), Unix may report non-positive values, in
         // which case the constructed dimensions are returned. Either way the
         // result must be positive, never zero/negative.
         $window = new Window('Fallback', 320, 240, false);
 
-        [$width, $height] = $window->getContentSize();
+        [$width, $height] = $window->contentSize();
 
         $this->assertGreaterThan(0, $width);
         $this->assertGreaterThan(0, $height);
@@ -47,16 +47,16 @@ final class WindowSizeTest extends LibuiTestCase
         $this->assertSame(512, $widthProp->getValue($window));
         $this->assertSame(384, $heightProp->getValue($window));
 
-        [$width, $height] = $window->getContentSize();
+        [$width, $height] = $window->contentSize();
         $this->assertSame(512, $width);
         $this->assertSame(384, $height);
     }
 
-    public function testGetPositionReturnsTwoInts(): void
+    public function testPositionReturnsTwoInts(): void
     {
         $window = new Window('Position', 320, 240, false);
 
-        $position = $window->getPosition();
+        $position = $window->position();
 
         $this->assertCount(2, $position);
         $this->assertArrayHasKey(0, $position);

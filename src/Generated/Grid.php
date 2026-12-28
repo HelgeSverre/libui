@@ -43,6 +43,9 @@ class Grid extends Control
     public function append(\Libui\Control $c, int $left, int $top, int $xspan, int $yspan, int $hexpand, \Libui\Generated\Enum\Align $halign, int $vexpand, \Libui\Generated\Enum\Align $valign): static
     {
         $this->assertCanAdopt($c);
+        if ($xspan <= 0 || $yspan <= 0) {
+            throw new \InvalidArgumentException("Grid span must be positive, got {$xspan}x{$yspan}.");
+        }
         \Libui\Ffi::get()->uiGridAppend($this->handle(), \Libui\Ffi::control($c->handle()), $left, $top, $xspan, $yspan, $hexpand, $halign->value, $vexpand, $valign->value);
         $this->adoptChild($c);
         return $this;
@@ -67,6 +70,9 @@ class Grid extends Control
     {
         $this->assertCanAdopt($c);
         $this->assertOwnsChild($existing);
+        if ($xspan <= 0 || $yspan <= 0) {
+            throw new \InvalidArgumentException("Grid span must be positive, got {$xspan}x{$yspan}.");
+        }
         \Libui\Ffi::get()->uiGridInsertAt($this->handle(), \Libui\Ffi::control($c->handle()), \Libui\Ffi::control($existing->handle()), $at->value, $xspan, $yspan, $hexpand, $halign->value, $vexpand, $valign->value);
         $this->adoptChild($c);
         return $this;

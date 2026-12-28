@@ -173,6 +173,36 @@ final class ColorTest extends TestCase
         Color::rgb(0x1000000);
     }
 
+    public function testRgbRejectsNegativeHexInt(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        Color::rgb(-1);
+    }
+
+    public function testHexRejectsEmptyString(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        Color::hex('');
+    }
+
+    public function testHexRejectsBareHash(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        Color::hex('#');
+    }
+
+    public function testRgbaClampsNonFiniteFloatsToFiniteRange(): void
+    {
+        $c = Color::rgba(\NAN, \INF, -\INF);
+
+        foreach ($c->toArray() as $channel) {
+            $this->assertTrue(\is_finite($channel));
+            $this->assertGreaterThanOrEqual(0.0, $channel);
+            $this->assertLessThanOrEqual(1.0, $channel);
+        }
+        $this->assertSame([1.0, 1.0, 0.0, 1.0], $c->toArray());
+    }
+
     public function testHexRejectsMalformedString(): void
     {
         $this->expectException(\InvalidArgumentException::class);

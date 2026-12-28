@@ -7,6 +7,7 @@ namespace Libui\Tests;
 use Libui\Button;
 use Libui\Testing\CallbackSpy;
 use Libui\Testing\Inspect;
+use Libui\Window;
 
 /**
  * Tests for the headless GUI testing harness (CallbackSpy + Inspect).
@@ -76,6 +77,27 @@ final class TestingHarnessTest extends LibuiTestCase
         $spy->argsOf(0);
     }
 
+    public function testCallbackSpyLastArgsThrowsOutOfRangeWhenEmpty(): void
+    {
+        $spy = new CallbackSpy();
+
+        $this->expectException(\OutOfRangeException::class);
+        $spy->lastArgs();
+    }
+
+    public function testCallbackSpyArgsOfSupportsNegativeIndex(): void
+    {
+        $spy = new CallbackSpy();
+        $spy('first', 1);
+        $spy('second', 2);
+
+        $this->assertSame(['second', 2], $spy->argsOf(-1));
+        $this->assertSame(['first', 1], $spy->argsOf(-2));
+
+        $this->expectException(\OutOfRangeException::class);
+        $spy->argsOf(-3);
+    }
+
     public function testCallbackSpyIsUsableAsWidgetHandler(): void
     {
         // A spy must be passable wherever libui expects a callable handler.
@@ -116,9 +138,16 @@ final class TestingHarnessTest extends LibuiTestCase
     public function testInspectIsToplevelReturnsBool(): void
     {
         $button = new Button('Plain');
+        $window = new Window('Top', 200, 120);
 
-        // A bare button is not a toplevel.
-        $this->assertFalse(Inspect::isToplevel($button));
+        try {
+            // A bare button is not a toplevel; a Window is.
+            $this->assertFalse(Inspect::isToplevel($button));
+            $this->assertTrue($window->toplevel());
+            $this->assertTrue(Inspect::isToplevel($window));
+        } finally {
+            $window->destroy();
+        }
     }
 
     public function testInspectCallbacksRegisteredByMeasuresDelta(): void

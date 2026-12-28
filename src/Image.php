@@ -12,6 +12,9 @@ namespace Libui;
  */
 final class Image
 {
+    /** Maximum signed 32-bit C int value accepted by uiImageAppend(). */
+    private const int MAX_C_INT = 0x7FFFFFFF;
+
     /** Native ownership cannot be duplicated by PHP object cloning. */
     private function __clone(): void {}
 
@@ -42,9 +45,15 @@ final class Image
 
     /**
      * Returns the native uiImage handle.
+     *
+     * @throws \LogicException If this image has already been freed
      */
-    public function handle(): ?\FFI\CData
+    public function handle(): \FFI\CData
     {
+        if ($this->freed || $this->handle === null) {
+            throw new \LogicException('This native image has been freed.');
+        }
+
         return $this->handle;
     }
 
@@ -89,14 +98,26 @@ final class Image
      */
     public function append(string $pixels, int $pixelWidth, int $pixelHeight, int $byteStride): static
     {
-        if ($this->handle === null) {
+        if ($this->freed || $this->handle === null) {
             throw new \LogicException('Cannot append to a freed image');
         }
         if ($pixelWidth <= 0 || $pixelHeight <= 0) {
             throw new \InvalidArgumentException("Pixel dimensions must be positive, got {$pixelWidth}x{$pixelHeight}");
         }
-        if ($byteStride < (4 * $pixelWidth)) {
-            throw new \InvalidArgumentException("byteStride ({$byteStride}) must be at least 4 * pixelWidth (" . (4 * $pixelWidth) . ')');
+        if ($pixelWidth > self::MAX_C_INT || $pixelHeight > self::MAX_C_INT || $byteStride > self::MAX_C_INT || $pixelWidth > \intdiv(self::MAX_C_INT, 4)) {
+            throw new \InvalidArgumentException(
+                \sprintf(
+                    'Image dimensions and stride must fit in a 32-bit signed int (max %d), got %dx%d with stride %d',
+                    self::MAX_C_INT,
+                    $pixelWidth,
+                    $pixelHeight,
+                    $byteStride,
+                ),
+            );
+        }
+        $minStride = 4 * $pixelWidth;
+        if ($byteStride < $minStride) {
+            throw new \InvalidArgumentException("byteStride ({$byteStride}) must be at least 4 * pixelWidth ({$minStride})");
         }
         $expected = $byteStride * $pixelHeight;
         if (\strlen($pixels) < $expected) {
@@ -199,13 +220,23 @@ final class Image
         if ($width <= 0 || $height <= 0) {
             throw new \InvalidArgumentException("Image dimensions must be positive, got {$width}x{$height}");
         }
-        $expected = $width * $height * 4;
+        if ($width > self::MAX_C_INT || $height > self::MAX_C_INT || $width > \intdiv(self::MAX_C_INT, 4)) {
+            throw new \InvalidArgumentException(
+                \sprintf(
+                    'Image dimensions and row stride must fit in a 32-bit signed int (max %d), got %dx%d',
+                    self::MAX_C_INT,
+                    $width,
+                    $height,
+                ),
+            );
+        }
+        $byteStride = 4 * $width;
+        $expected = $byteStride * $height;
         if (\strlen($rgbaData) !== $expected) {
             throw new \InvalidArgumentException("RGBA data must be exactly {$expected} bytes ({$width}x{$height}x4), got " . \strlen($rgbaData));
         }
 
         $image = new static((float) $width, (float) $height);
-        $byteStride = 4 * $width;
         $image->append($rgbaData, $width, $height, $byteStride);
 
         return $image;

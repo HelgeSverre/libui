@@ -24,6 +24,7 @@ class Checkbox extends Control
     public function __construct(string $text)
     {
         \Libui\Ffi::assertInitialized();
+        \Libui\Ffi::assertUtf8($text);
         $this->initializeHandle(\Libui\Ffi::get()->uiNewCheckbox($text));
     }
 
@@ -48,6 +49,7 @@ class Checkbox extends Control
      */
     public function setText(string $text): static
     {
+        \Libui\Ffi::assertUtf8($text);
         \Libui\Ffi::get()->uiCheckboxSetText($this->handle(), $text);
         return $this;
     }

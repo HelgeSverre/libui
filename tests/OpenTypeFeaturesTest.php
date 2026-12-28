@@ -7,6 +7,7 @@ namespace Libui\Tests;
 use Libui\Generated\Enum\AttributeType;
 use Libui\Text\Attribute;
 use Libui\Text\OpenTypeFeatures;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 final class OpenTypeFeaturesTest extends LibuiTestCase
 {
@@ -45,21 +46,13 @@ final class OpenTypeFeaturesTest extends LibuiTestCase
         $features->add('lig', 1);
     }
 
-    public function testFeaturesAttributeConstructs(): void
+    public function testFeaturesAttributeRejectsFreedFeatures(): void
     {
         $features = new OpenTypeFeatures();
-        $features->add('liga', 1);
+        $features->free();
 
-        $attribute = new Attribute(AttributeType::Features, 0, 4, $features);
-
-        $this->assertInstanceOf(Attribute::class, $attribute);
-        $this->assertFalse(\FFI::isNull($attribute->handle()));
-    }
-
-    public function testFeaturesAttributeRejectsNonFeaturesParam(): void
-    {
-        $this->expectException(\InvalidArgumentException::class);
-        new Attribute(AttributeType::Features, 0, 4, 'not-features');
+        $this->expectException(\LogicException::class);
+        Attribute::features($features);
     }
 
     public function testRemoveDeletesAddedFeatureAndReturnsSelf(): void
@@ -124,5 +117,78 @@ final class OpenTypeFeaturesTest extends LibuiTestCase
 
         $this->assertFalse(\FFI::isNull($attribute->handle()));
         $this->assertSame(AttributeType::Features->value, \Libui\Ffi::get()->uiAttributeGetType($attribute->handle()));
+    }
+
+    /** @return list<array{string}> */
+    public static function invalidTags(): array
+    {
+        return [
+            [''],
+            ['lig'],
+            ['ligat'],
+            ["ab\0d"],
+            ["\0\0\0\0"],
+            ["\x80abc"],
+            ["ab\xFFd"],
+            ["ab\x1Fd"],
+            ["ab\x7Fd"],
+            ["liga\n"],
+        ];
+    }
+
+    #[DataProvider('invalidTags')]
+    public function testInvalidTagsAreRejectedByAddRemoveAndGet(string $tag): void
+    {
+        $features = new OpenTypeFeatures();
+
+        foreach (['add', 'remove', 'get'] as $method) {
+            try {
+                match ($method) {
+                    'add' => $features->add($tag, 1),
+                    'remove' => $features->remove($tag),
+                    default => $features->get($tag),
+                };
+                $this->fail("Expected InvalidArgumentException from {$method}()");
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function testPrintableAsciiBoundaryTagsRoundTripAndRemove(): void
+    {
+        $features = new OpenTypeFeatures();
+        $features->add('    ', 1)->add('~~~~', 2);
+
+        $this->assertSame(1, $features->get('    '));
+        $this->assertSame(2, $features->get('~~~~'));
+
+        $features->remove('    ');
+        $this->assertNull($features->get('    '));
+        $this->assertSame(2, $features->get('~~~~'));
+
+        $features->remove('~~~~');
+        $this->assertNull($features->get('~~~~'));
+    }
+
+    public function testOverwriteAndRemoveKeepsRemainingFeaturesIntact(): void
+    {
+        $features = new OpenTypeFeatures();
+        $features->add('liga', 1)->add('smcp', 1)->add('zero', 1);
+
+        // Overwrite a non-final sorted tag, then remove it.
+        $features->add('liga', 2);
+        $this->assertSame(2, $features->get('liga'));
+        $features->remove('liga');
+        $this->assertNull($features->get('liga'));
+        $this->assertSame(1, $features->get('smcp'));
+        $this->assertSame(1, $features->get('zero'));
+
+        // Overwrite the final sorted tag, then remove it.
+        $features->add('zero', 9);
+        $this->assertSame(9, $features->get('zero'));
+        $features->remove('zero');
+        $this->assertNull($features->get('zero'));
+        $this->assertSame(1, $features->get('smcp'));
     }
 }

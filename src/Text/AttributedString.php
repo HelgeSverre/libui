@@ -59,7 +59,7 @@ final class AttributedString
 
     private function assertOffset(int $offset): void
     {
-        $length = $this->len();
+        $length = $this->length();
         if ($offset < 0 || $offset > $length) {
             throw new \OutOfBoundsException('Text byte offset out of range: ' . $offset);
         }
@@ -78,15 +78,9 @@ final class AttributedString
     }
 
     /** Current length in bytes (matches strlen of the underlying UTF-8). */
-    public function len(): int
-    {
-        return Ffi::get()->uiAttributedStringLen($this->handle());
-    }
-
-    /** Alias for len(). */
     public function length(): int
     {
-        return $this->len();
+        return Ffi::get()->uiAttributedStringLen($this->handle());
     }
 
     /** The plain UTF-8 text of this attributed string. */
@@ -117,14 +111,6 @@ final class AttributedString
         return $this;
     }
 
-    /**
-     * @deprecated Use {@see self::delete()} instead.
-     */
-    public function delete_(int $start, int $end): self
-    {
-        return $this->delete($start, $end);
-    }
-
     public function appendUnattributed(string $text): self
     {
         self::assertText($text);
@@ -132,15 +118,8 @@ final class AttributedString
         return $this;
     }
 
-    public function setAttribute(Attribute $attribute, ?int $start = null, ?int $end = null): self
+    public function setAttribute(Attribute $attribute, int $start, int $end): self
     {
-        // Use the attribute's stored range if not provided
-        if ($start === null) {
-            $start = $attribute->getStart();
-        }
-        if ($end === null) {
-            $end = $attribute->getEnd();
-        }
         $this->assertRange($start, $end);
         if ($start !== $end) {
             Ffi::get()->uiAttributedStringSetAttribute($this->handle(), $attribute->transferHandle(), $start, $end);
@@ -159,9 +138,9 @@ final class AttributedString
         foreach ($attrs as $attribute) {
             $attribute->handle();
         }
-        $start = $this->len();
+        $start = $this->length();
         $this->appendUnattributed($text);
-        $end = $this->len();
+        $end = $this->length();
 
         foreach ($attrs as $attribute) {
             $this->setAttribute($attribute, $start, $end);

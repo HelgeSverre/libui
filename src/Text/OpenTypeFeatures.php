@@ -11,7 +11,7 @@ use Libui\Lifecycle;
  * A bag of OpenType feature tags, wrapping uiOpenTypeFeatures*.
  *
  * Each entry maps a four-character feature tag (e.g. "liga", "smcp") to a
- * uint32 value. Hand the bag to {@see Attribute} via AttributeType::Features;
+ * uint32 value. Hand the bag to {@see Attribute::features()};
  * libui clones the features into the attribute, so this wrapper keeps ownership
  * of its own uiOpenTypeFeatures and frees it on destruction.
  */
@@ -45,8 +45,8 @@ final class OpenTypeFeatures
 
     private static function assertTag(string $tag): void
     {
-        if (\strlen($tag) !== 4) {
-            throw new \InvalidArgumentException("OpenType feature tag must be exactly 4 characters, got: \"{$tag}\"");
+        if (\preg_match('/\A[\x20-\x7E]{4}\z/', $tag) !== 1) {
+            throw new \InvalidArgumentException("OpenType feature tag must be exactly 4 printable ASCII characters, got: \"{$tag}\"");
         }
     }
 

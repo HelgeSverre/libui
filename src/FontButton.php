@@ -16,18 +16,19 @@ use Libui\Text\FontDescriptor;
 class FontButton extends Generated\FontButton
 {
     /**
-     * The currently selected font as a typed {@see FontDescriptor}, wrapping the
-     * generated output-pointer getter and freeing libui's allocated copy.
+     * The currently selected font as a typed {@see FontDescriptor}, freeing
+     * libui's allocated copy.
      */
-    public function getFont(): FontDescriptor
+    public function font(): FontDescriptor
     {
         $ffi = Ffi::get();
         $desc = $ffi->new('uiFontDescriptor');
 
-        $this->font(\FFI::addr($desc)); // libui fills $desc (and allocates Family)
-        $font = FontDescriptor::fromCData($desc); // copies the family into a PHP buffer
-        $ffi->uiFreeFontButtonFont(\FFI::addr($desc)); // free libui's Family allocation
-
-        return $font;
+        $ffi->uiFontButtonFont($this->handle(), \FFI::addr($desc)); // libui fills $desc (and allocates Family)
+        try {
+            return FontDescriptor::fromCData($desc); // copies the family into a PHP buffer
+        } finally {
+            $ffi->uiFreeFontButtonFont(\FFI::addr($desc)); // always free libui's Family allocation
+        }
     }
 }

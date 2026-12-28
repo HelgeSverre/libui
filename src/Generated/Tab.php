@@ -85,6 +85,7 @@ class Tab extends Control
     public function append(string $name, \Libui\Control $c): static
     {
         $this->assertCanAdopt($c);
+        \Libui\Ffi::assertUtf8($name);
         \Libui\Ffi::get()->uiTabAppend($this->handle(), $name, \Libui\Ffi::control($c->handle()));
         $this->adoptChild($c);
         return $this;
@@ -103,6 +104,7 @@ class Tab extends Control
     {
         $this->assertCanAdopt($c);
         $this->assertChildIndex($index, true);
+        \Libui\Ffi::assertUtf8($name);
         \Libui\Ffi::get()->uiTabInsertAt($this->handle(), $name, $index, \Libui\Ffi::control($c->handle()));
         $this->adoptChild($c, $index);
         return $this;

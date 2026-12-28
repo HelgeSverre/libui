@@ -79,4 +79,27 @@ final class TableFromAssocTest extends LibuiTestCase
         $this->assertSame(['0', '1', '2'], $delegate->headers());
         $this->assertSame(3, $delegate->numColumns());
     }
+
+    public function testFromAssocWithEmptyRowsConstructsCleanly(): void
+    {
+        $empty = Table::fromAssoc([]);
+        $this->assertSame(0, $empty->model()->numColumns());
+        $this->assertSame(0, $empty->model()->numRows());
+
+        $emptyWithCols = Table::fromAssoc([], ['name', 'age']);
+        $this->assertSame(2, $emptyWithCols->model()->numColumns());
+        $this->assertSame(0, $emptyWithCols->model()->numRows());
+    }
+
+    public function testFromAssocWithJaggedRowsHandlesMissingAndExtraKeys(): void
+    {
+        // Row 1 misses 'b' (defaults to ''); extra 'c' is ignored because columns come from row 0.
+        $table = Table::fromAssoc([
+            ['a' => '1', 'b' => '2'],
+            ['a' => '3', 'c' => 'ignored'],
+        ]);
+
+        $this->assertSame(2, $table->model()->numColumns());
+        $this->assertSame(2, $table->model()->numRows());
+    }
 }

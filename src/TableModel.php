@@ -114,22 +114,71 @@ final class TableModel
         Lifecycle::unregisterModel($this);
     }
 
+    /** @internal */
+    public function numColumns(): int
+    {
+        return \max(0, $this->delegate->numColumns());
+    }
+
+    /** @internal */
+    public function numRows(): int
+    {
+        return \max(0, $this->delegate->numRows());
+    }
+
+    /** @internal */
+    public function columnType(int $column): TableValueType
+    {
+        $numColumns = $this->numColumns();
+        if ($column < 0 || $column >= $numColumns) {
+            throw new \OutOfBoundsException(
+                \sprintf('Model column %d is out of bounds for model with %d column(s).', $column, $numColumns),
+            );
+        }
+
+        return $this->delegate->columnType($column);
+    }
+
     /** Notify libui that a new row appeared at $index so it can refresh. */
     public function rowInserted(int $index): void
     {
-        Ffi::get()->uiTableModelRowInserted($this->handle(), $index);
+        $handle = $this->handle();
+        $numRows = $this->numRows();
+        if ($index < 0 || $index > $numRows) {
+            throw new \OutOfBoundsException(
+                \sprintf('Inserted row index %d is out of bounds for model with %d row(s).', $index, $numRows),
+            );
+        }
+
+        Ffi::get()->uiTableModelRowInserted($handle, $index);
     }
 
     /** Notify libui that the row at $index changed so it can repaint it. */
     public function rowChanged(int $index): void
     {
-        Ffi::get()->uiTableModelRowChanged($this->handle(), $index);
+        $handle = $this->handle();
+        $numRows = $this->numRows();
+        if ($index < 0 || $index >= $numRows) {
+            throw new \OutOfBoundsException(
+                \sprintf('Changed row index %d is out of bounds for model with %d row(s).', $index, $numRows),
+            );
+        }
+
+        Ffi::get()->uiTableModelRowChanged($handle, $index);
     }
 
     /** Notify libui that the row at $index was removed. */
     public function rowDeleted(int $index): void
     {
-        Ffi::get()->uiTableModelRowDeleted($this->handle(), $index);
+        $handle = $this->handle();
+        $numRows = $this->numRows();
+        if ($index < 0 || $index > $numRows) {
+            throw new \OutOfBoundsException(
+                \sprintf('Deleted row index %d is out of bounds for model with %d row(s).', $index, $numRows),
+            );
+        }
+
+        Ffi::get()->uiTableModelRowDeleted($handle, $index);
     }
 
     private function makeHandler(): \FFI\CData
@@ -138,39 +187,51 @@ final class TableModel
         $handler = $ffi->new('uiTableModelHandler');
         $delegate = $this->delegate;
 
-        $this->callbacks['NumColumns'] = static fn ($mh, $m) => self::guard($delegate->numColumns(...), 0);
-        $this->callbacks['ColumnType'] = static fn ($mh, $m, $column) => self::guard(
-            static fn () => $delegate->columnType($column)->value,
+        $this->callbacks['NumColumns'] = static fn ($mh, $m): int => \max(0, (int) self::guard($delegate->numColumns(...), 0));
+        $this->callbacks['ColumnType'] = static fn ($mh, $m, $column): int => (int) self::guard(
+            static fn (): int => $delegate->columnType($column)->value,
             TableValueType::String->value,
         );
-        $this->callbacks['NumRows'] = static fn ($mh, $m) => self::guard($delegate->numRows(...), 0);
+        $this->callbacks['NumRows'] = static fn ($mh, $m): int => \max(0, (int) self::guard($delegate->numRows(...), 0));
         // libui takes ownership of the returned uiTableValue* and frees it, so we
         // mint a fresh one per call and hand off the pointer. The image fallback
         // (below) is created on demand and pinned by this closure — itself retained
         // in $this->callbacks — so it outlives the table.
         $fallbackImage = null;
         $this->callbacks['CellValue'] = static function ($mh, $m, $row, $column) use ($delegate, $ffi, &$fallbackImage) {
-            return self::guard(
-                static function () use ($delegate, $ffi, $row, $column, &$fallbackImage) {
-                    $type = $delegate->columnType($column);
-                    $value = $delegate->cellValue($row, $column);
-
-                    // A null return means "no value" for this cell (e.g. an empty
-                    // row-background color) — fine for Color/String/Int, which libui
-                    // NULL-guards. Image is the exception (see imageValue()).
-                    return match ($type) {
-                        TableValueType::Int => $ffi->uiNewTableValueInt((int) $value),
-                        TableValueType::Color => $value instanceof Color
-                            ? $ffi->uiNewTableValueColor($value->r, $value->g, $value->b, $value->a)
-                            : null,
-                        TableValueType::Image => self::imageValue($ffi, $value, $fallbackImage),
-                        // String column: bool is cast to "1"/"" by PHP — checkbox columns
-                        // are Int, so bool-as-text here is the caller's explicit choice.
-                        default => $ffi->uiNewTableValueString((string) $value),
-                    };
-                },
-                null,
+            /** @var TableValueType $type */
+            $type = self::guard(
+                static fn (): TableValueType => $delegate->columnType($column),
+                TableValueType::String,
             );
+
+            try {
+                $value = $delegate->cellValue($row, $column);
+
+                // Only Color is NULL-guarded by libui (null means "no custom color").
+                // String, Int, and Image are dereferenced unconditionally by libui, so
+                // every non-Color branch must return a valid uiTableValue* even when
+                // the delegate returns null, an unconvertible value, or throws.
+                return match ($type) {
+                    TableValueType::Int => $ffi->uiNewTableValueInt(self::coerceInt($value)),
+                    TableValueType::Color => $value instanceof Color
+                        ? $ffi->uiNewTableValueColor($value->r, $value->g, $value->b, $value->a)
+                        : null,
+                    TableValueType::Image => self::imageValue($ffi, $value, $fallbackImage),
+                    // String column: bool is cast to "1"/"" by PHP — checkbox columns
+                    // are Int, so bool-as-text here is the caller's explicit choice.
+                    TableValueType::String => $ffi->uiNewTableValueString(self::coerceString($value)),
+                };
+            } catch (\Throwable $e) {
+                fwrite(STDERR, "[TableModel] handler error: {$e->getMessage()}\n  at {$e->getFile()}:{$e->getLine()}\n");
+
+                return match ($type) {
+                    TableValueType::Int => $ffi->uiNewTableValueInt(0),
+                    TableValueType::Color => null,
+                    TableValueType::Image => self::imageValue($ffi, null, $fallbackImage),
+                    TableValueType::String => $ffi->uiNewTableValueString(''),
+                };
+            }
         };
         $this->callbacks['SetCellValue'] = static function ($mh, $m, $row, $column, $value) use ($delegate, $ffi): void {
             self::guard(
@@ -216,23 +277,47 @@ final class TableModel
         }
     }
 
+    /** Coerce a delegate cell value to string without letting TypeError/Error escape. */
+    private static function coerceString(mixed $value): string
+    {
+        if (\is_scalar($value) || $value instanceof \Stringable) {
+            return (string) $value;
+        }
+
+        return '';
+    }
+
+    /** Coerce a delegate cell value to int without letting TypeError/Warning escape. */
+    private static function coerceInt(mixed $value): int
+    {
+        return match (true) {
+            \is_int($value) => $value,
+            \is_bool($value) => (int) $value,
+            \is_float($value) => \is_finite($value) ? (int) $value : 0,
+            \is_string($value) && \is_numeric($value) => (int) $value,
+            default => 0,
+        };
+    }
+
     /**
      * Marshal an Image-column cell value into a uiTableValue*.
      *
-     * libui's image column dereferences the value with NO null guard (unlike the
-     * color/string/int paths), so returning a C NULL for a missing image would
-     * segfault the process. When a cell yields a non-Image we substitute a shared
-     * 1x1 transparent fallback (lazily created, pinned via $fallback by reference)
+     * libui's image column dereferences the value with no null guard, so
+     * returning a C NULL for a missing image would segfault the process. When a
+     * cell yields a non-Image or a freed Image we substitute a shared 1x1
+     * transparent fallback (lazily created, pinned via $fallback by reference)
      * and warn, turning a hard crash into a blank cell.
      */
     private static function imageValue(\FFI $ffi, mixed $value, ?Image &$fallback): \FFI\CData
     {
-        if ($value instanceof Image && $value->handle() !== null) {
+        if ($value instanceof Image && ! $value->isFreed()) {
             return $ffi->uiNewTableValueImage($value->handle());
         }
 
         fwrite(STDERR, "[TableModel] an Image column cell returned a non-Image value; using a blank fallback\n");
-        $fallback ??= Image::fromRgba("\x00\x00\x00\x00", 1, 1);
+        if ($fallback === null || $fallback->isFreed()) {
+            $fallback = Image::fromRgba("\x00\x00\x00\x00", 1, 1);
+        }
 
         return $ffi->uiNewTableValueImage($fallback->handle());
     }

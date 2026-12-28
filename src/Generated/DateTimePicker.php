@@ -48,33 +48,6 @@ class DateTimePicker extends Control
     }
 
     /**
-     * Returns date and time stored in the data time picker.
-     *
-     * @warning The `struct tm` members `tm_wday` and `tm_yday` are undefined.
-     *
-     * libui: uiDateTimePickerTime
-     */
-    public function time(\FFI\CData $time): static
-    {
-        \Libui\Ffi::get()->uiDateTimePickerTime($this->handle(), $time);
-        return $this;
-    }
-
-    /**
-     * Sets date and time of the data time picker.
-     *
-     * @param \FFI\CData $time Date and/or time as local time.
-     * @warning The `struct tm` member `tm_isdst` is ignored on windows and should be set to `-1`.
-     *
-     * libui: uiDateTimePickerSetTime
-     */
-    public function setTime(\FFI\CData $time): static
-    {
-        \Libui\Ffi::get()->uiDateTimePickerSetTime($this->handle(), $time);
-        return $this;
-    }
-
-    /**
      * Registers a callback for when the date time picker value is changed by the user.
      *
      * @param callable(static): void $cb Receives this widget.

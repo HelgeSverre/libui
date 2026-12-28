@@ -7,7 +7,8 @@ namespace Libui\Tests;
 use Libui\Button;
 use Libui\Control;
 use Libui\Ffi;
-use Libui\Generated\MenuItem;
+use Libui\Generated\MenuItem as GeneratedMenuItem;
+use Libui\MenuItem;
 use Libui\Testing\Inspect;
 use Libui\Tests\Support\SwallowFilter;
 use Libui\Window;
@@ -62,11 +63,12 @@ final class CallbackTest extends LibuiTestCase
         $this->assertSame($window, $result);
     }
 
-    public function testMenuItemOnClickedBindsCallbackWithWindowParameter(): void
+    public function testMenuItemOnClickedBindsSingleParameterCallback(): void
     {
         $reflection = new \ReflectionClass(MenuItem::class);
         $this->assertTrue($reflection->hasMethod('onClicked'), 'MenuItem should have onClicked method');
         $this->assertCount(1, $reflection->getMethod('onClicked')->getParameters());
+        $this->assertFalse(new \ReflectionClass(GeneratedMenuItem::class)->hasMethod('onClicked'));
     }
 
     public function testControlKeepRetainsClosure(): void
@@ -153,49 +155,35 @@ final class CallbackTest extends LibuiTestCase
 
     public function testFfiQueueMainRetainsCallback(): void
     {
-        $ran = false;
-
-        Ffi::queueMain(static function () use (&$ran): void {
-            $ran = true;
-        });
-
-        // The callback should be retained in Ffi::$retained
         $reflection = new \ReflectionClass(Ffi::class);
         $property = $reflection->getProperty('retained');
+        $countBefore = \count($property->getValue());
 
-        $retained = $property->getValue();
+        Ffi::queueMain(static function (): void {});
 
-        // Should have at least one retained callback
-        $this->assertGreaterThan(0, count($retained));
+        $this->assertSame($countBefore + 1, \count($property->getValue()));
     }
 
     public function testFfiTimerRetainsCallback(): void
     {
-        $ticks = 0;
-
-        Ffi::timer(100, static function () use (&$ticks): bool {
-            $ticks++;
-            return $ticks < 3; // Stop after 3 ticks
-        });
-
-        // The callback should be retained
         $reflection = new \ReflectionClass(Ffi::class);
         $property = $reflection->getProperty('retained');
+        $countBefore = \count($property->getValue());
 
-        $retained = $property->getValue();
-        $this->assertGreaterThan(0, count($retained));
+        Ffi::timer(100, static fn (): bool => false);
+
+        $this->assertSame($countBefore + 1, \count($property->getValue()));
     }
 
     public function testFfiOnShouldQuitRetainsCallback(): void
     {
-        Ffi::onShouldQuit(static fn (): bool => true);
-
-        // The callback should be retained
         $reflection = new \ReflectionClass(Ffi::class);
         $property = $reflection->getProperty('retained');
+        $countBefore = \count($property->getValue());
 
-        $retained = $property->getValue();
-        $this->assertGreaterThan(0, count($retained));
+        Ffi::onShouldQuit(static fn (): bool => true);
+
+        $this->assertSame($countBefore + 1, \count($property->getValue()));
     }
 
     public function testCallbackRetentionSurvivesWidgetDestruction(): void
@@ -251,27 +239,27 @@ final class CallbackTest extends LibuiTestCase
 
     public function testTimerCallbackExceptionIsSwallowedAndStopsTheTimer(): void
     {
-        // A throwing timer callback must likewise be caught by the guard, which
-        // additionally stops the timer (returns 0 to C). We assert it fired and
-        // the loop unwound cleanly via a separate quit timer.
-        $fired = false;
+        // A throwing timer callback must be caught by the guard, which also stops
+        // the timer (returns 0 to C). Schedule the quit timer from inside the first
+        // invocation so a slow runner can never quit before the throwing timer runs,
+        // and assert $calls === 1 after waiting to prove the timer stopped.
+        $calls = 0;
 
-        $this->withMutedStderr(static function () use (&$fired): void {
-            Ffi::timer(10, static function () use (&$fired): bool {
-                $fired = true;
+        $this->withMutedStderr(static function () use (&$calls): void {
+            Ffi::timer(5, static function () use (&$calls): bool {
+                ++$calls;
+                if ($calls === 1) {
+                    Ffi::timer(30, static function (): bool {
+                        Ffi::quit();
+                        return false;
+                    });
+                }
                 throw new \RuntimeException('boom in timer callback');
-            });
-            // Quit the loop shortly after, independent of the throwing timer.
-            Ffi::timer(40, static function (): bool {
-                Ffi::quit();
-                return false;
             });
             Ffi::main();
         });
 
-        // Reaching this assertion proves the loop unwound cleanly after the guard
-        // swallowed the exception (otherwise the process would have aborted).
-        $this->assertTrue($fired, 'the throwing timer callback should have fired at least once');
+        $this->assertSame(1, $calls, 'the throwing timer callback should fire once and stop');
     }
 
     /**

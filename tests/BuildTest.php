@@ -163,4 +163,31 @@ final class BuildTest extends LibuiTestCase
         $this->assertFalse(\FFI::isNull($window->handle()));
         $this->assertTrue($window->margined());
     }
+
+    public function testEmptyCollectionsBuildValidContainers(): void
+    {
+        $vbox = Build::vbox();
+        $this->assertInstanceOf(Box::class, $vbox);
+        $this->assertFalse(\FFI::isNull($vbox->handle()));
+        $this->assertSame(0, $vbox->numChildren());
+        $this->assertTrue($vbox->padded());
+
+        $hbox = Build::hbox();
+        $this->assertInstanceOf(Box::class, $hbox);
+        $this->assertFalse(\FFI::isNull($hbox->handle()));
+        $this->assertSame(0, $hbox->numChildren());
+        $this->assertTrue($hbox->padded());
+
+        $form = Build::form([]);
+        $this->assertInstanceOf(Form::class, $form);
+        $this->assertFalse(\FFI::isNull($form->handle()));
+        $this->assertSame(0, $form->numChildren());
+        $this->assertTrue($form->padded());
+        $this->assertSame([], $form->values());
+
+        $tabs = Build::tabs([]);
+        $this->assertInstanceOf(Tab::class, $tabs);
+        $this->assertFalse(\FFI::isNull($tabs->handle()));
+        $this->assertSame(0, $tabs->numPages());
+    }
 }

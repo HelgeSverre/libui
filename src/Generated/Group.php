@@ -24,6 +24,7 @@ class Group extends Control
     public function __construct(string $title)
     {
         \Libui\Ffi::assertInitialized();
+        \Libui\Ffi::assertUtf8($title);
         $this->initializeHandle(\Libui\Ffi::get()->uiNewGroup($title));
     }
 
@@ -48,6 +49,7 @@ class Group extends Control
      */
     public function setTitle(string $title): static
     {
+        \Libui\Ffi::assertUtf8($title);
         \Libui\Ffi::get()->uiGroupSetTitle($this->handle(), $title);
         return $this;
     }

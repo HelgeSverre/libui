@@ -57,6 +57,7 @@ class MultilineEntry extends Control
      */
     public function setText(string $text): static
     {
+        \Libui\Ffi::assertUtf8($text);
         \Libui\Ffi::get()->uiMultilineEntrySetText($this->handle(), $text);
         return $this;
     }
@@ -70,6 +71,7 @@ class MultilineEntry extends Control
      */
     public function append(string $text): static
     {
+        \Libui\Ffi::assertUtf8($text);
         \Libui\Ffi::get()->uiMultilineEntryAppend($this->handle(), $text);
         return $this;
     }

@@ -34,6 +34,7 @@ class Combobox extends Control
      */
     public function append(string $text): static
     {
+        \Libui\Ffi::assertUtf8($text);
         \Libui\Ffi::get()->uiComboboxAppend($this->handle(), $text);
         return $this;
     }
@@ -49,6 +50,7 @@ class Combobox extends Control
     public function insertAt(int $index, string $text): static
     {
         $this->assertIndex($index, $this->numItems(), true);
+        \Libui\Ffi::assertUtf8($text);
         \Libui\Ffi::get()->uiComboboxInsertAt($this->handle(), $index, $text);
         return $this;
     }

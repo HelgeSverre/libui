@@ -134,7 +134,7 @@ final class WidgetRoundTripTest extends LibuiTestCase
         $this->assertSame($window, $window->centered(1920, 1080));
 
         // (1920 - 100) / 2 = 910, (1080 - 100) / 2 = 490
-        [$x, $y] = $this->windowPosition($window);
+        [$x, $y] = $window->position();
         $this->assertSame(910, $x);
         $this->assertSame(490, $y);
     }
@@ -144,21 +144,8 @@ final class WidgetRoundTripTest extends LibuiTestCase
         $window = new Window('huge', 800, 600, false);
         $window->centered(640, 480);
 
-        [$x, $y] = $this->windowPosition($window);
+        [$x, $y] = $window->position();
         $this->assertSame(0, $x);
         $this->assertSame(0, $y);
-    }
-
-    /**
-     * Read a window's screen position straight from libui.
-     *
-     * @return array{int, int} [x, y]
-     */
-    private function windowPosition(Window $window): array
-    {
-        $out = \Libui\Ffi::get()->new('int[2]');
-        \Libui\Ffi::get()->uiWindowPosition($window->handle(), \FFI::addr($out[0]), \FFI::addr($out[1]));
-
-        return [$out[0], $out[1]];
     }
 }

@@ -12,14 +12,17 @@ declare(strict_types=1);
  *
  * Not a *Test.php file, so PHPUnit does not collect it as a test.
  *
- *   php tests/Fixtures/table-lifecycle.php <freed|leak|double-free|auto>
+ *   php tests/Fixtures/table-lifecycle.php <freed|leak|double-free|auto|image-auto|fallback-image-auto>
  */
 
 require __DIR__ . '/../../vendor/autoload.php';
 
 use Libui\Ffi;
+use Libui\Generated\Enum\TableValueType;
+use Libui\Image;
 use Libui\Lifecycle;
 use Libui\Table;
+use Libui\TableModel;
 use Libui\TableModelDelegate;
 
 /**
@@ -69,6 +72,53 @@ function silenceLeakTrap(): void
 $mode = $argv[1] ?? 'freed';
 
 Ffi::init();
+
+if ($mode === 'image-auto') {
+    // Live uiImage left unfreed: Ffi::uninit() must sweep it via Lifecycle::freeAll().
+    $_image = Image::fromRgba("\xFF\x00\x00\xFF", 1, 1);
+    Ffi::uninit();
+    exit(0);
+}
+
+if ($mode === 'fallback-image-auto') {
+    // Model whose Image column returns null, triggering the lazy fallback Image
+    // pinned in CellValue. Neither the model nor the fallback Image is manually
+    // freed: Lifecycle::freeAll() must free the model before freeing the image.
+    $imageDelegate = new class extends TableModelDelegate {
+        public function numColumns(): int
+        {
+            return 1;
+        }
+
+        public function numRows(): int
+        {
+            return 1;
+        }
+
+        public function columnType(int $column): TableValueType
+        {
+            return TableValueType::Image;
+        }
+
+        public function cellValue(int $row, int $column): null
+        {
+            return null;
+        }
+    };
+
+    $table = Table::fromDelegate($imageDelegate)->appendImageColumn('Icon', 0);
+    $prop = new \ReflectionProperty(TableModel::class, 'callbacks');
+    /** @var array<string, callable> $callbacks */
+    $callbacks = $prop->getValue($table->model());
+    $value = $callbacks['CellValue'](null, null, 0, 0);
+    if ($value !== null) {
+        Ffi::get()->uiFreeTableValue($value);
+    }
+
+    $table->destroy();
+    Ffi::uninit();
+    exit(0);
+}
 
 $delegate = new class extends TableModelDelegate {
     public function numColumns(): int

@@ -197,6 +197,24 @@ final class Ffi
     }
 
     /**
+     * Reject invalid UTF-8 or embedded NUL bytes before passing a string to native C code.
+     *
+     * macOS AppKit returns nil for invalid UTF-8 and libui aborts; embedded NUL bytes
+     * silently truncate C strings.
+     *
+     * @throws \InvalidArgumentException If $text contains an embedded NUL byte or invalid UTF-8
+     */
+    public static function assertUtf8(string $text, string $label = 'Text'): void
+    {
+        if (\str_contains($text, "\0")) {
+            throw new \InvalidArgumentException("{$label} must not contain NUL bytes.");
+        }
+        if (\preg_match('//u', $text) !== 1) {
+            throw new \InvalidArgumentException("{$label} must be valid UTF-8.");
+        }
+    }
+
+    /**
      * Checks whether libui has been initialized in the current process.
      *
      * @return bool True if libui is initialized, false otherwise
@@ -274,6 +292,7 @@ final class Ffi
         self::$initialized = false;
         self::$terminated = true;
         Window::resetMenuLock(); // discard menu-construction metadata at shutdown
+        Menu::resetStandardItems();
 
         // The native trampolines libui held pointers to are dead once uiUninit()
         // has torn the loop down; drop our retainers (and the widget-level ones)
@@ -313,6 +332,9 @@ final class Ffi
     public static function timer(int $milliseconds, callable $fn): void
     {
         self::assertInitialized();
+        if ($milliseconds < 0) {
+            throw new \InvalidArgumentException("Timer interval must be non-negative, got {$milliseconds}.");
+        }
         $cb = static function ($data) use ($fn): int {
             try {
                 return $fn() === false ? 0 : 1;

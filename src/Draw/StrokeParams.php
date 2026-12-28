@@ -8,82 +8,96 @@ use Libui\Ffi;
 use Libui\Generated\Enum\DrawLineCap;
 use Libui\Generated\Enum\DrawLineJoin;
 
-/** Stroke styling for DrawContext::stroke(). */
+/**
+ * Immutable stroke styling for DrawContext::stroke().
+ *
+ * Because StrokeParams is immutable, the underlying uiDrawStrokeParams struct
+ * (and, for dashed strokes, its C dashes array) is built once lazily in
+ * toCData() and cached on this object so repeated draw calls reuse the same
+ * pointer without reallocating every frame.
+ */
 final class StrokeParams
 {
-    public float $thickness = 1.0;
-    public DrawLineCap $cap = DrawLineCap::Flat;
-    public DrawLineJoin $join = DrawLineJoin::Miter;
-    public float $miterLimit = 10.0;
-    /** @var float[] dash on/off lengths; empty = solid line */
-    public array $dashes = [];
-    public float $dashPhase = 0.0;
+    /** @var list<float> dash on/off lengths; empty = solid line */
+    public readonly array $dashes;
 
     private ?\FFI\CData $cdata = null;
     private ?\FFI\CData $dashArray = null;
+    private ?\FFI\CData $pointer = null;
 
     /**
      * @param float[] $dashes Dash on/off lengths; empty = solid line
      */
     public function __construct(
-        float $thickness = 1.0,
-        DrawLineCap $cap = DrawLineCap::Flat,
-        DrawLineJoin $join = DrawLineJoin::Miter,
-        float $miterLimit = 10.0,
+        public readonly float $thickness = 1.0,
+        public readonly DrawLineCap $cap = DrawLineCap::Flat,
+        public readonly DrawLineJoin $join = DrawLineJoin::Miter,
+        public readonly float $miterLimit = 10.0,
         array $dashes = [],
-        float $dashPhase = 0.0,
+        public readonly float $dashPhase = 0.0,
     ) {
-        $this->thickness = $thickness;
-        $this->cap = $cap;
-        $this->join = $join;
-        $this->miterLimit = $miterLimit;
-        $this->dashes = $dashes;
-        $this->dashPhase = $dashPhase;
+        if (! \is_finite($thickness) || $thickness <= 0.0) {
+            throw new \InvalidArgumentException('Stroke thickness must be a finite positive number.');
+        }
+        if (! \is_finite($miterLimit) || $miterLimit <= 0.0) {
+            throw new \InvalidArgumentException('Stroke miter limit must be a finite positive number.');
+        }
+        if (! \is_finite($dashPhase)) {
+            throw new \InvalidArgumentException('Stroke dash phase must be a finite number.');
+        }
+
+        $normalized = array_values($dashes);
+        foreach ($normalized as $dash) {
+            if (! \is_finite($dash) || $dash < 0.0) {
+                throw new \InvalidArgumentException('Stroke dash lengths must be finite non-negative numbers.');
+            }
+        }
+
+        $this->dashes = $normalized;
     }
 
-    public static function solid(float $thickness): self
+    public static function solid(float $thickness = 1.0): self
     {
         return new self(thickness: $thickness);
     }
 
-    public function thickness(float $thickness): self
+    public function withThickness(float $thickness): self
     {
-        $this->thickness = $thickness;
-        return $this;
+        return new self($thickness, $this->cap, $this->join, $this->miterLimit, $this->dashes, $this->dashPhase);
     }
 
-    public function cap(DrawLineCap $cap): self
+    public function withCap(DrawLineCap $cap): self
     {
-        $this->cap = $cap;
-        return $this;
+        return new self($this->thickness, $cap, $this->join, $this->miterLimit, $this->dashes, $this->dashPhase);
     }
 
-    public function join(DrawLineJoin $join): self
+    public function withJoin(DrawLineJoin $join): self
     {
-        $this->join = $join;
-        return $this;
+        return new self($this->thickness, $this->cap, $join, $this->miterLimit, $this->dashes, $this->dashPhase);
     }
 
-    public function miterLimit(float $limit): self
+    public function withMiterLimit(float $limit): self
     {
-        $this->miterLimit = $limit;
-        return $this;
+        return new self($this->thickness, $this->cap, $this->join, $limit, $this->dashes, $this->dashPhase);
     }
 
     /**
-     * Set the dash on/off pattern and optional phase. Empty $dashes = solid line.
+     * Return a copy with the given dash on/off pattern and optional phase. Empty $dashes = solid line.
      *
      * @param float[] $dashes on/off lengths
      */
-    public function dashed(array $dashes, float $phase = 0.0): self
+    public function withDashed(array $dashes, float $phase = 0.0): self
     {
-        $this->dashes = $dashes;
-        $this->dashPhase = $phase;
-        return $this;
+        return new self($this->thickness, $this->cap, $this->join, $this->miterLimit, $dashes, $phase);
     }
 
+    /** @internal */
     public function toCData(): \FFI\CData
     {
+        if ($this->pointer !== null) {
+            return $this->pointer;
+        }
+
         $ffi = Ffi::get();
         $sp = $ffi->new('uiDrawStrokeParams'); // zero-initialized by FFI
         $sp->Cap = $this->cap->value;
@@ -93,20 +107,19 @@ final class StrokeParams
         $sp->DashPhase = $this->dashPhase;
 
         if ($this->dashes !== []) {
-            $dashes = array_values($this->dashes);
-            $n = \count($dashes);
+            $n = \count($this->dashes);
             $array = $ffi->new("double[{$n}]");
-            foreach ($dashes as $i => $d) {
+            foreach ($this->dashes as $i => $d) {
                 $array[$i] = $d;
             }
             $sp->Dashes = \FFI::addr($array[0]);
             $sp->NumDashes = $n;
             $this->dashArray = $array; // keep alive past addr()
-        } else {
-            $this->dashArray = null;
         }
 
         $this->cdata = $sp;
-        return \FFI::addr($sp);
+        $this->pointer = \FFI::addr($sp);
+
+        return $this->pointer;
     }
 }

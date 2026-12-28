@@ -5,8 +5,14 @@ declare(strict_types=1);
 namespace Libui\Tests;
 
 use Libui\Button;
+use Libui\Combobox;
 use Libui\Entry;
 use Libui\Ffi;
+use Libui\Form;
+use Libui\Tab;
+use Libui\Tests\Support\SwallowFilter;
+use Libui\Window;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -208,16 +214,16 @@ final class FfiMarshallingTest extends LibuiTestCase
         }
     }
 
-    public function testErrorMessageIncludesActionableAdvice(): void
+    public function testMissingLibMessageIncludesActionableAdvice(): void
     {
-        // This tests the error message format
-        // We can't easily trigger the actual error without a broken setup,
-        // but we can verify the message format
+        $reflection = new \ReflectionClass(Ffi::class);
+        $formatMessage = $reflection->getMethod('missingLibMessage');
 
-        $message = 'Generated header missing at /path/to/libui.gen.h (run: composer regen).';
+        $message = (string) $formatMessage->invoke(null, 'lib/darwin/libui.dylib');
 
-        $this->assertStringContainsString('composer regen', $message);
-        $this->assertStringContainsString('libui.gen.h', $message);
+        $this->assertStringContainsString('composer build-lib', $message);
+        $this->assertStringContainsString('LIBUI_LIB=', $message);
+        $this->assertStringContainsString('lib/darwin/libui.dylib', $message);
     }
 
     public function testMissingLibMessageReportsActualRelativePaths(): void
@@ -362,5 +368,140 @@ final class FfiMarshallingTest extends LibuiTestCase
         // The handle should be a CData object representing a pointer
         $this->assertInstanceOf(\FFI\CData::class, $handle);
         $this->assertFalse(\FFI::isNull($handle));
+    }
+
+    /** @return list<array{string}> */
+    public static function validUtf8Strings(): array
+    {
+        return [
+            [''],
+            ['plain ASCII'],
+            ['Héllo 世界 👋'],
+            ["line 1\nline 2\ttab"],
+        ];
+    }
+
+    #[DataProvider('validUtf8Strings')]
+    public function testAssertUtf8AcceptsValidStrings(string $valid): void
+    {
+        $this->expectNotToPerformAssertions();
+        Ffi::assertUtf8($valid);
+    }
+
+    /** @return list<array{string, string}> */
+    public static function invalidUtf8Strings(): array
+    {
+        return [
+            ['embedded NUL',                 "foo\0bar"],
+            ['only NUL',                     "\0"],
+            ['invalid byte 0xFF',            "\xFF"],
+            ['lone continuation byte',       "\x80"],
+            ['truncated multibyte sequence', "\xE2\x82"],
+            ['overlong encoding',            "\xC0\xAF"],
+            ['UTF-16 surrogate half',        "\xED\xA0\x80"],
+        ];
+    }
+
+    #[DataProvider('invalidUtf8Strings')]
+    public function testAssertUtf8RejectsInvalidAndNulStrings(string $description, string $invalid): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Widget label');
+        Ffi::assertUtf8($invalid, 'Widget label');
+    }
+
+    public function testGeneratedWidgetsAndDialogsRejectInvalidUtf8AndEmbeddedNul(): void
+    {
+        $button = new Button('ok');
+        $entry = new Entry();
+        $form = new Form();
+        $tab = new Tab();
+        $combo = new Combobox();
+        $window = new Window('Valid', 120, 100);
+        $dialogs = $window->dialogs();
+
+        foreach (["\xFF", "bad\0text"] as $bad) {
+            $calls = [
+                'Button::__construct' => static fn () => new Button($bad),
+                'Button::setText' => static fn () => $button->setText($bad),
+                'Window::__construct' => static fn () => new Window($bad, 100, 100),
+                'Window::setTitle' => static fn () => $window->setTitle($bad),
+                'Entry::setText' => static fn () => $entry->setText($bad),
+                'Form::append' => static fn () => $form->append($bad, new Entry()),
+                'Tab::append' => static fn () => $tab->append($bad, new Button('p')),
+                'Combobox::append' => static fn () => $combo->append($bad),
+                'Dialogs::msgBox title' => static fn () => $dialogs->msgBox($bad, 'valid'),
+                'Dialogs::msgBox desc' => static fn () => $dialogs->msgBox('valid', $bad),
+                'Dialogs::error title' => static fn () => $dialogs->error($bad, 'valid'),
+                'Dialogs::error desc' => static fn () => $dialogs->error('valid', $bad),
+            ];
+
+            foreach ($calls as $label => $call) {
+                try {
+                    $call();
+                    $this->fail("Expected InvalidArgumentException from {$label}.");
+                } catch (\InvalidArgumentException) {
+                    $this->addToAssertionCount(1);
+                }
+            }
+        }
+    }
+
+    public function testFfiTimerRejectsNegativeMillisecondsWithoutRetainingCallback(): void
+    {
+        $retainedProp = new \ReflectionProperty(Ffi::class, 'retained');
+        $countBefore = \count($retainedProp->getValue());
+
+        foreach ([-1, -100, \PHP_INT_MIN] as $badMs) {
+            try {
+                Ffi::timer($badMs, static fn (): bool => false);
+                $this->fail("Expected InvalidArgumentException for Ffi::timer({$badMs}).");
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        $this->assertSame($countBefore, \count($retainedProp->getValue()));
+    }
+
+    public function testFfiOnShouldQuitTrampolineRespectsReturnValueAndCatchesExceptions(): void
+    {
+        $retainedProp = new \ReflectionProperty(Ffi::class, 'retained');
+
+        Ffi::onShouldQuit(static fn (): bool => true);
+        /** @var list<callable> $retained */
+        $retained = $retainedProp->getValue();
+        $allowTrampoline = $retained[\count($retained) - 1];
+        $this->assertSame(1, $allowTrampoline(null));
+
+        Ffi::onShouldQuit(static fn (): bool => false);
+        /** @var list<callable> $retained */
+        $retained = $retainedProp->getValue();
+        $vetoTrampoline = $retained[\count($retained) - 1];
+        $this->assertSame(0, $vetoTrampoline(null));
+
+        $threw = false;
+        Ffi::onShouldQuit(static function () use (&$threw): bool {
+            $threw = true;
+            throw new \RuntimeException('should-quit error');
+        });
+        /** @var list<callable> $retained */
+        $retained = $retainedProp->getValue();
+        $throwingTrampoline = $retained[\count($retained) - 1];
+
+        if (! \in_array('libui.swallow', \stream_get_filters(), true)) {
+            \stream_filter_register('libui.swallow', SwallowFilter::class);
+        }
+        $filter = \stream_filter_append(\STDERR, 'libui.swallow', \STREAM_FILTER_WRITE);
+        try {
+            $result = $throwingTrampoline(null);
+        } finally {
+            if ($filter !== false) {
+                \stream_filter_remove($filter);
+            }
+        }
+
+        $this->assertTrue($threw);
+        $this->assertSame(0, $result);
     }
 }

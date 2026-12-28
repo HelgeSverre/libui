@@ -21,7 +21,7 @@ final class Matrix
     public function __construct()
     {
         $this->matrix = Ffi::get()->new('uiDrawMatrix');
-        $this->setIdentity();
+        $this->reset();
     }
 
     /** Deep-copy the underlying uiDrawMatrix (M11..M32) so clones do not alias CData. */
@@ -32,77 +32,71 @@ final class Matrix
         $this->matrix = $copy;
     }
 
-    public function setIdentity(): self
-    {
-        Ffi::get()->uiDrawMatrixSetIdentity($this->addr());
-        return $this;
-    }
-
     public function translate(float $x, float $y): self
     {
-        Ffi::get()->uiDrawMatrixTranslate($this->addr(), $x, $y);
+        Ffi::get()->uiDrawMatrixTranslate($this->toCData(), $x, $y);
         return $this;
     }
 
     /** Scale by $x and $y around the origin (0,0). */
     public function scale(float $x, float $y): self
     {
-        Ffi::get()->uiDrawMatrixScale($this->addr(), 0.0, 0.0, $x, $y);
+        Ffi::get()->uiDrawMatrixScale($this->toCData(), 0.0, 0.0, $x, $y);
         return $this;
     }
 
     /** Scale by $x and $y around point ($xCenter, $yCenter). */
     public function scaleAround(float $xCenter, float $yCenter, float $x, float $y): self
     {
-        Ffi::get()->uiDrawMatrixScale($this->addr(), $xCenter, $yCenter, $x, $y);
+        Ffi::get()->uiDrawMatrixScale($this->toCData(), $xCenter, $yCenter, $x, $y);
         return $this;
     }
 
     /** Rotate by $amount radians around the origin (0,0). */
     public function rotate(float $amount): self
     {
-        Ffi::get()->uiDrawMatrixRotate($this->addr(), 0.0, 0.0, $amount);
+        Ffi::get()->uiDrawMatrixRotate($this->toCData(), 0.0, 0.0, $amount);
         return $this;
     }
 
     /** Rotate by $amount radians around the point ($x, $y). */
     public function rotateAround(float $x, float $y, float $amount): self
     {
-        Ffi::get()->uiDrawMatrixRotate($this->addr(), $x, $y, $amount);
+        Ffi::get()->uiDrawMatrixRotate($this->toCData(), $x, $y, $amount);
         return $this;
     }
 
     /** Skew by $xamount and $yamount around the origin (0,0). */
     public function skew(float $xamount, float $yamount): self
     {
-        Ffi::get()->uiDrawMatrixSkew($this->addr(), 0.0, 0.0, $xamount, $yamount);
+        Ffi::get()->uiDrawMatrixSkew($this->toCData(), 0.0, 0.0, $xamount, $yamount);
         return $this;
     }
 
     /** Skew by $xamount and $yamount around point ($x, $y). */
     public function skewAround(float $x, float $y, float $xamount, float $yamount): self
     {
-        Ffi::get()->uiDrawMatrixSkew($this->addr(), $x, $y, $xamount, $yamount);
+        Ffi::get()->uiDrawMatrixSkew($this->toCData(), $x, $y, $xamount, $yamount);
         return $this;
     }
 
     /** Multiply this matrix by $src (this becomes this * src). */
     public function multiply(Matrix $src): self
     {
-        Ffi::get()->uiDrawMatrixMultiply($this->addr(), $src->addr());
+        Ffi::get()->uiDrawMatrixMultiply($this->toCData(), $src->toCData());
         return $this;
     }
 
     /** Whether this matrix can be inverted (non-singular). */
     public function invertible(): bool
     {
-        return Ffi::get()->uiDrawMatrixInvertible($this->addr()) !== 0 || $this->isInvolutory();
+        return Ffi::get()->uiDrawMatrixInvertible($this->toCData()) !== 0 || $this->isInvolutory();
     }
 
     /** Invert this matrix in place. Returns $this for chaining, or throws if not invertible. */
     public function invert(): self
     {
-        $result = Ffi::get()->uiDrawMatrixInvert($this->addr());
+        $result = Ffi::get()->uiDrawMatrixInvert($this->toCData());
         if ($result === 0 && ! $this->isInvolutory()) {
             throw new \RuntimeException('Matrix is not invertible');
         }
@@ -119,7 +113,7 @@ final class Matrix
      */
     private function isInvolutory(): bool
     {
-        $m = unpack('d6', \FFI::string($this->addr(), \FFI::sizeof($this->matrix)));
+        $m = unpack('d6', \FFI::string($this->toCData(), \FFI::sizeof($this->matrix)));
         if ($m === false) {
             return false;
         }
@@ -159,7 +153,7 @@ final class Matrix
         $ffi = Ffi::get();
         $coords = $ffi->new('double[2]');
         \FFI::memcpy($coords, pack('dd', $x, $y), \FFI::sizeof($coords));
-        $ffi->uiDrawMatrixTransformPoint($this->addr(), \FFI::addr($coords[0]), \FFI::addr($coords[1]));
+        $ffi->uiDrawMatrixTransformPoint($this->toCData(), \FFI::addr($coords[0]), \FFI::addr($coords[1]));
 
         return [$coords[0], $coords[1]];
     }
@@ -174,7 +168,7 @@ final class Matrix
         $ffi = Ffi::get();
         $size = $ffi->new('double[2]');
         \FFI::memcpy($size, pack('dd', $w, $h), \FFI::sizeof($size));
-        $ffi->uiDrawMatrixTransformSize($this->addr(), \FFI::addr($size[0]), \FFI::addr($size[1]));
+        $ffi->uiDrawMatrixTransformSize($this->toCData(), \FFI::addr($size[0]), \FFI::addr($size[1]));
 
         return [$size[0], $size[1]];
     }
@@ -182,15 +176,12 @@ final class Matrix
     /** Reset this matrix to identity. */
     public function reset(): self
     {
-        return $this->setIdentity();
+        Ffi::get()->uiDrawMatrixSetIdentity($this->toCData());
+        return $this;
     }
 
+    /** @internal */
     public function toCData(): \FFI\CData
-    {
-        return $this->addr();
-    }
-
-    public function addr(): \FFI\CData
     {
         return \FFI::addr($this->matrix);
     }

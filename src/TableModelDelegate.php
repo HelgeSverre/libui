@@ -48,19 +48,6 @@ abstract class TableModelDelegate
     public function setCellValue(int $row, int $column, mixed $value): void {}
 
     /**
-     * Whether a cell is editable. Defaults to null (not editable).
-     * Return true for editable cells, false for read-only.
-     *
-     * @deprecated Not invoked by libui; control editability by passing an Int model column
-     *             (returning 0/1 per row) or {@see Table::ALWAYS_EDITABLE} / {@see Table::NEVER_EDITABLE}
-     *             when appending columns to {@see Table}.
-     */
-    public function cellEditable(int $row, int $column): ?bool
-    {
-        return null;
-    }
-
-    /**
      * Called after a cell value has been changed. No-op by default.
      */
     public function cellValueChanged(int $row, int $column): void {}

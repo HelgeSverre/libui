@@ -23,7 +23,10 @@ class Window extends Generated\Window
 
     private bool $closeNotified = false;
 
-    /** Content size requested at construction or last setContentSize(); the fallback for {@see getContentSize()}. */
+    /** Active titlebar drag handle, cleared automatically before detach or destruction. */
+    private ?Control $titlebar = null;
+
+    /** Content size requested at construction or last setContentSize(); the fallback for {@see contentSize()}. */
     private int $width = 640;
 
     private int $height = 480;
@@ -59,10 +62,64 @@ class Window extends Generated\Window
         return new Dialogs($this);
     }
 
-    /** Returns the window's corner style. Alias of {@see getCornerStyle()}. */
+    /** Returns the window's corner style. */
     public function cornerStyle(): WindowCornerStyle
     {
-        return $this->getCornerStyle();
+        return WindowCornerStyle::from(Ffi::get()->uiWindowGetCornerStyle($this->handle()));
+    }
+
+    /**
+     * Designates a descendant control as the window's draggable titlebar, or clears it with null.
+     *
+     * The control must be a live, non-Window uiControl currently attached inside this window's
+     * widget tree; detaching or destroying the titlebar (or this window) clears the native
+     * reference automatically to prevent use-after-free.
+     *
+     * @throws \LogicException If $titlebar is destroyed, not a uiControl, a Window, or not owned by this window.
+     */
+    public function setTitlebar(?Control $titlebar): static
+    {
+        $this->assertAlive();
+        if ($titlebar !== null) {
+            $titlebar->asControl();
+            if ($titlebar instanceof Generated\Window) {
+                throw new \LogicException('A Window cannot be used as a titlebar.');
+            }
+            if (! $this->ownsDescendant($titlebar)) {
+                throw new \LogicException('Titlebar control must be attached as a descendant of this window.');
+            }
+        }
+
+        parent::setTitlebar($titlebar);
+        $this->titlebar = $titlebar;
+
+        return $this;
+    }
+
+    protected function onDescendantDetached(Control $detached): void
+    {
+        if ($this->titlebar !== null && ($this->titlebar === $detached || $detached->ownsDescendant($this->titlebar))) {
+            $this->clearTitlebar();
+        }
+    }
+
+    protected function markDestroyed(): void
+    {
+        if (! $this->isDestroyed() && $this->titlebar !== null) {
+            $this->clearTitlebar();
+        }
+        parent::markDestroyed();
+    }
+
+    private function clearTitlebar(): void
+    {
+        if ($this->titlebar === null) {
+            return;
+        }
+        $this->titlebar = null;
+        if (! $this->isDestroyed() && Ffi::isInitialized()) {
+            Ffi::get()->uiWindowSetTitlebar($this->handle(), null);
+        }
     }
 
     /**
@@ -95,7 +152,7 @@ class Window extends Generated\Window
             [$screenWidth, $screenHeight] = $screen;
         }
 
-        [$winWidth, $winHeight] = $this->getContentSize();
+        [$winWidth, $winHeight] = $this->contentSize();
 
         return $this->setPosition(
             (int) \max(0, ($screenWidth - $winWidth) / 2),
@@ -104,7 +161,7 @@ class Window extends Generated\Window
     }
 
     /**
-     * Sets the window content size and updates the fallback dimensions used by {@see getContentSize()}.
+     * Sets the window content size and updates the fallback dimensions used by {@see contentSize()}.
      */
     public function setContentSize(int $width, int $height): static
     {
@@ -123,7 +180,7 @@ class Window extends Generated\Window
      *
      * @return array{int, int} [width, height]
      */
-    public function getContentSize(): array
+    public function contentSize(): array
     {
         $out = Ffi::get()->new('int[2]');
         Ffi::get()->uiWindowContentSize($this->handle(), \FFI::addr($out[0]), \FFI::addr($out[1]));
@@ -141,7 +198,7 @@ class Window extends Generated\Window
      *
      * @return array{int, int} [x, y]
      */
-    public function getPosition(): array
+    public function position(): array
     {
         $out = Ffi::get()->new('int[2]');
         Ffi::get()->uiWindowPosition($this->handle(), \FFI::addr($out[0]), \FFI::addr($out[1]));
@@ -279,7 +336,12 @@ class Window extends Generated\Window
      */
     public function run(?callable $afterClose = null): void
     {
-        Ffi::init();
+        Ffi::assertInitialized();
+        $this->assertAlive();
+        if (Ffi::isMainRunning()) {
+            throw new \LogicException('The native main loop cannot be entered recursively.');
+        }
+
         try {
             // Set when the loop ends via this window's own close handler: libui then
             // destroys the window for us (onClosing returning true -> uiControlDestroy).

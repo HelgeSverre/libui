@@ -37,6 +37,7 @@ class Form extends Control
     public function append(string $label, \Libui\Control $c, int $stretchy): static
     {
         $this->assertCanAdopt($c);
+        \Libui\Ffi::assertUtf8($label);
         \Libui\Ffi::get()->uiFormAppend($this->handle(), $label, \Libui\Ffi::control($c->handle()), $stretchy);
         $this->adoptChild($c);
         return $this;

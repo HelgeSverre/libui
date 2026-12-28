@@ -14,31 +14,28 @@ use Libui\Generated\Enum\Underline;
  * High-level text style that can produce both a default layout font and span
  * attributes for an AttributedString.
  */
-final class TextStyle
+final readonly class TextStyle
 {
-    /** @var array{float,float,float,float}|null Normalized RGBA, or null. */
-    public readonly ?array $color;
+    public ?Color $color;
 
-    /** @var array{float,float,float,float}|null Normalized RGBA, or null. */
-    public readonly ?array $background;
+    public ?Color $background;
 
     /**
      * @param Color|array{float,float,float}|array{float,float,float,float}|null $color
      * @param Color|array{float,float,float}|array{float,float,float,float}|null $background
      */
     public function __construct(
-        public readonly ?string $family = null,
-        public readonly ?float $size = null,
-        public readonly ?TextWeight $weight = null,
-        public readonly ?TextItalic $italic = null,
-        public readonly ?TextStretch $stretch = null,
+        public ?string $family = null,
+        public ?float $size = null,
+        public ?TextWeight $weight = null,
+        public ?TextItalic $italic = null,
+        public ?TextStretch $stretch = null,
         Color|array|null $color = null,
         Color|array|null $background = null,
-        public readonly ?Underline $underline = null,
+        public ?Underline $underline = null,
     ) {
-        // Accept a Color or a raw [r,g,b(,a)] array; store the normalized RGBA tuple.
-        $this->color = $color === null ? null : Color::from($color)->toArray();
-        $this->background = $background === null ? null : Color::from($background)->toArray();
+        $this->color = $color === null ? null : Color::from($color);
+        $this->background = $background === null ? null : Color::from($background);
     }
 
     /**
@@ -85,18 +82,6 @@ final class TextStyle
         );
     }
 
-    /** The foreground color as a {@see Color}, or null if unset. */
-    public function colorValue(): ?Color
-    {
-        return $this->color === null ? null : Color::from($this->color);
-    }
-
-    /** The background color as a {@see Color}, or null if unset. */
-    public function backgroundValue(): ?Color
-    {
-        return $this->background === null ? null : Color::from($this->background);
-    }
-
     public function font(): FontDescriptor
     {
         return new FontDescriptor(
@@ -129,10 +114,10 @@ final class TextStyle
             $attributes[] = Attribute::stretch($this->stretch);
         }
         if ($this->color !== null) {
-            $attributes[] = Attribute::color($this->color[0], $this->color[1], $this->color[2], $this->color[3] ?? 1.0);
+            $attributes[] = Attribute::color($this->color);
         }
         if ($this->background !== null) {
-            $attributes[] = Attribute::background($this->background[0], $this->background[1], $this->background[2], $this->background[3] ?? 1.0);
+            $attributes[] = Attribute::background($this->background);
         }
         if ($this->underline !== null) {
             $attributes[] = Attribute::underline($this->underline);

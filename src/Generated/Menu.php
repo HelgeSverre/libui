@@ -24,6 +24,7 @@ class Menu extends Control
     public function __construct(string $name)
     {
         \Libui\Ffi::assertInitialized();
+        \Libui\Ffi::assertUtf8($name);
         $this->initializeHandle(\Libui\Ffi::get()->uiNewMenu($name));
     }
 
@@ -36,6 +37,7 @@ class Menu extends Control
      */
     public function appendItem(string $name): \Libui\Generated\MenuItem
     {
+        \Libui\Ffi::assertUtf8($name);
         return \Libui\Generated\MenuItem::wrap(\Libui\Ffi::get()->uiMenuAppendItem($this->handle(), $name));
     }
 
@@ -48,6 +50,7 @@ class Menu extends Control
      */
     public function appendCheckItem(string $name): \Libui\Generated\MenuItem
     {
+        \Libui\Ffi::assertUtf8($name);
         return \Libui\Generated\MenuItem::wrap(\Libui\Ffi::get()->uiMenuAppendCheckItem($this->handle(), $name));
     }
 

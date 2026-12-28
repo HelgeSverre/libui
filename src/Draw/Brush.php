@@ -57,9 +57,13 @@ final class Brush
         return self::color(Color::rgb($hex, $a));
     }
 
-    /** @param list<Stop|array{float,float,float,float,float}> $stops */
+    /** @param array<array-key, Stop|array{float,float,float,float,float}> $stops */
     public static function linearGradient(float $x0, float $y0, float $x1, float $y1, array $stops): self
     {
+        if (! \is_finite($x0) || ! \is_finite($y0) || ! \is_finite($x1) || ! \is_finite($y1)) {
+            throw new \InvalidArgumentException('Gradient coordinates must be finite numbers.');
+        }
+
         return new self(
             DrawBrushType::LinearGradient->value,
             0,
@@ -75,10 +79,17 @@ final class Brush
      * Radial gradient centered at ($cx, $cy) out to $radius. Stops are {@see Stop}
      * objects or [pos,r,g,b,a] tuples (or a mix).
      *
-     * @param list<Stop|array{float,float,float,float,float}> $stops
+     * @param array<array-key, Stop|array{float,float,float,float,float}> $stops
      */
     public static function radialGradient(float $cx, float $cy, float $radius, array $stops): self
     {
+        if (! \is_finite($cx) || ! \is_finite($cy)) {
+            throw new \InvalidArgumentException('Gradient coordinates must be finite numbers.');
+        }
+        if ($radius < 0.0 || ! \is_finite($radius)) {
+            throw new \InvalidArgumentException('Radial gradient radius must be a finite non-negative number.');
+        }
+
         return new self(
             DrawBrushType::RadialGradient->value,
             0,
@@ -99,12 +110,26 @@ final class Brush
      */
     private static function normalizeStops(array $stops): array
     {
-        return array_map(
-            static fn (Stop|array $stop): array => $stop instanceof Stop ? $stop->toArray() : $stop,
-            array_values($stops),
-        );
+        if ($stops === []) {
+            throw new \InvalidArgumentException('Gradient brush requires at least one color stop.');
+        }
+
+        $normalized = [];
+        foreach ($stops as $stop) {
+            $tuple = $stop instanceof Stop ? $stop->toArray() : $stop;
+            if (! \is_finite($tuple[0])) {
+                throw new \InvalidArgumentException('Gradient stop positions must be finite numbers.');
+            }
+            if (! \is_finite($tuple[1]) || ! \is_finite($tuple[2]) || ! \is_finite($tuple[3]) || ! \is_finite($tuple[4])) {
+                throw new \InvalidArgumentException('Gradient stop colors must be finite numbers.');
+            }
+            $normalized[] = $tuple;
+        }
+
+        return $normalized;
     }
 
+    /** @internal */
     public function toCData(): \FFI\CData
     {
         if ($this->pointer !== null) {

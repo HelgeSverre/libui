@@ -8,6 +8,7 @@ use Libui\Control;
 use Libui\Generated\Enum\TableSelectionMode;
 use Libui\Table;
 use Libui\TableModelDelegate;
+use Libui\Tests\Support\SwallowFilter;
 use PHPUnit\Framework\Attributes\Group;
 
 /**
@@ -78,6 +79,68 @@ final class TableSelectionTest extends LibuiTestCase
 
         $table->setSelectedRows([]);
         $this->assertSame([], $table->selectedRows());
+    }
+
+    public function testSetSelectedRowsRejectsOutOfBoundsIndices(): void
+    {
+        $table = $this->makeTable(5);
+        $table->setSelectionMode(TableSelectionMode::ZeroOrMany);
+
+        foreach ([[-1], [5], [0, 99]] as $badRows) {
+            try {
+                $table->setSelectedRows($badRows);
+                $this->fail('Expected OutOfBoundsException for out-of-bounds selection');
+            } catch (\OutOfBoundsException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function testSetSelectedRowsRejectsNonIntElement(): void
+    {
+        $table = $this->makeTable(5);
+        $table->setSelectionMode(TableSelectionMode::ZeroOrMany);
+
+        $this->expectException(\InvalidArgumentException::class);
+        /** @phpstan-ignore argument.type */
+        $table->setSelectedRows(['0']);
+    }
+
+    public function testOnSelectionChangedForwardsTableAndGuardsExceptions(): void
+    {
+        $table = $this->makeTable();
+
+        $seen = null;
+        $this->assertSame($table, $table->onSelectionChanged(static function (Table $t) use (&$seen): void {
+            $seen = $t;
+        }));
+
+        $prop = new \ReflectionProperty(Control::class, 'callbacks');
+        /** @var list<callable> $callbacks */
+        $callbacks = $prop->getValue();
+        $trampoline = $callbacks[array_key_last($callbacks)];
+        $trampoline($table->handle(), null);
+        $this->assertSame($table, $seen);
+
+        // A throwing callback must be caught inside the trampoline rather than escaping into C.
+        $table->onSelectionChanged(static function (): void {
+            throw new \RuntimeException('selection callback error');
+        });
+        /** @var list<callable> $callbacks */
+        $callbacks = $prop->getValue();
+        $throwingTrampoline = $callbacks[array_key_last($callbacks)];
+
+        if (! in_array('libui.swallow', stream_get_filters(), true)) {
+            stream_filter_register('libui.swallow', SwallowFilter::class);
+        }
+        $filter = stream_filter_append(\STDERR, 'libui.swallow', \STREAM_FILTER_WRITE);
+        try {
+            $throwingTrampoline($table->handle(), null);
+        } finally {
+            if ($filter !== false) {
+                stream_filter_remove($filter);
+            }
+        }
     }
 
     /**

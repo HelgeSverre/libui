@@ -4,19 +4,20 @@ declare(strict_types=1);
 
 namespace Libui\Tests;
 
+use Libui\ArrayTableModelDelegate;
+use Libui\Color;
 use Libui\Generated\Enum\SortIndicator;
 use Libui\Generated\Enum\TableSelectionMode;
 use Libui\Generated\Enum\TableValueType;
 use Libui\Table;
 use Libui\TableModel;
 use Libui\TableModelDelegate;
-use PHPUnit\Framework\TestCase;
 
 /**
  * Functional tests for the Table widget and TableModel subsystem.
  * Tests beyond the leak detection that's already covered by TableModelTest.
  */
-final class TableFunctionalTest extends TestCase
+final class TableFunctionalTest extends LibuiTestCase
 {
     // ========================================================================
     // TABLE MODEL DELEGATE TESTS
@@ -298,12 +299,6 @@ final class TableFunctionalTest extends TestCase
                 // Optional: implement if editable
             }
 
-            public function cellEditable(int $row, int $column): bool
-            {
-                // Optional: return true for editable cells
-                return true;
-            }
-
             public function cellValueChanged(int $row, int $column): void
             {
                 // Optional: handle cell value changes
@@ -314,7 +309,6 @@ final class TableFunctionalTest extends TestCase
         $this->assertSame(2, $delegate->numColumns());
         $this->assertSame(3, $delegate->numRows());
         $this->assertSame('Row 0, Col 0', $delegate->cellValue(0, 0));
-        $this->assertTrue($delegate->cellEditable(0, 0));
     }
 
     public function testTableModelDelegateDefaultImplementations(): void
@@ -339,7 +333,6 @@ final class TableFunctionalTest extends TestCase
         };
 
         // These should not throw - they use the default implementations
-        $this->assertNull($delegate->cellEditable(0, 0));
         $delegate->cellValueChanged(0, 0);
         $delegate->setCellValue(0, 0, 'new');
         $this->assertSame('test', $delegate->cellValue(0, 0));
@@ -550,5 +543,142 @@ final class TableFunctionalTest extends TestCase
         $this->assertSame(1000, $delegate->numRows());
         $this->assertSame('(50,50)', $delegate->cellValue(50, 50));
         $this->assertSame('(999,99)', $delegate->cellValue(999, 99));
+    }
+
+    public function testConstructTableWithFreedModelThrows(): void
+    {
+        $model = new TableModel(new ArrayTableModelDelegate([['a']], ['Col']));
+        $model->free();
+
+        $this->expectException(\LogicException::class);
+        new Table($model);
+    }
+
+    public function testFromModelConstructsTableWithAndWithoutRowBackground(): void
+    {
+        $model = new TableModel(new ArrayTableModelDelegate(
+            [['a', Color::white()]],
+            ['Text', 'Bg'],
+            [1 => TableValueType::Color],
+        ));
+
+        $plain = Table::fromModel($model)->appendTextColumn('Text', 0);
+        $this->assertSame($model, $plain->model());
+
+        $colored = Table::fromModel($model, rowBackgroundModelColumn: 1)->appendTextColumn('Text', 0);
+        $this->assertSame($model, $colored->model());
+    }
+
+    public function testHeaderVisibleRoundTrip(): void
+    {
+        $table = Table::fromRows([['a']], ['Col']);
+        $this->assertSame($table, $table->setHeaderVisible(false));
+        $this->assertFalse($table->headerVisible());
+
+        $this->assertSame($table, $table->setHeaderVisible(true));
+        $this->assertTrue($table->headerVisible());
+    }
+
+    public function testRowNotificationMethodsAcceptValidIndices(): void
+    {
+        $rows = [['a'], ['b']];
+        $delegate = new class($rows) extends TableModelDelegate {
+            /** @param list<list<string>> $rows */
+            public function __construct(
+                public array $rows,
+            ) {}
+
+            public function numColumns(): int
+            {
+                return 1;
+            }
+
+            public function numRows(): int
+            {
+                return \count($this->rows);
+            }
+
+            public function cellValue(int $row, int $column): string
+            {
+                return $this->rows[$row][$column];
+            }
+        };
+
+        $model = new TableModel($delegate);
+        $table = Table::fromModel($model)->appendTextColumn('Col', 0);
+
+        // Mutate before notifying (index < numRows) and notify before mutating (index === numRows).
+        $delegate->rows[] = ['c'];
+        $model->rowInserted(2);
+
+        $delegate->rows[1] = ['B'];
+        $model->rowChanged(1);
+
+        array_pop($delegate->rows);
+        $model->rowDeleted(2);
+
+        // Append-at-end index === numRows is also permitted when caller notifies before mutating.
+        $model->rowInserted(2);
+        $delegate->rows[] = ['d'];
+
+        // Delete with index < numRows (notify before mutating).
+        $model->rowDeleted(2);
+        array_pop($delegate->rows);
+
+        $this->assertSame(2, $model->numRows());
+        $this->assertSame($model, $table->model());
+    }
+
+    public function testRowNotificationMethodsRejectOutOfBoundsIndices(): void
+    {
+        $model = new TableModel(new ArrayTableModelDelegate([['a'], ['b']], ['Col']));
+
+        foreach ([-1, 3, 99] as $badIndex) {
+            try {
+                $model->rowInserted($badIndex);
+                $this->fail("Expected OutOfBoundsException for rowInserted({$badIndex})");
+            } catch (\OutOfBoundsException) {
+                $this->addToAssertionCount(1);
+            }
+
+            try {
+                $model->rowDeleted($badIndex);
+                $this->fail("Expected OutOfBoundsException for rowDeleted({$badIndex})");
+            } catch (\OutOfBoundsException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        foreach ([-1, 2, 99] as $badIndex) {
+            try {
+                $model->rowChanged($badIndex);
+                $this->fail("Expected OutOfBoundsException for rowChanged({$badIndex})");
+            } catch (\OutOfBoundsException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        $emptyModel = new TableModel(new ArrayTableModelDelegate([], ['Col']));
+        try {
+            $emptyModel->rowChanged(0);
+            $this->fail('Expected OutOfBoundsException for rowChanged(0) on empty model');
+        } catch (\OutOfBoundsException) {
+            $this->addToAssertionCount(1);
+        }
+    }
+
+    public function testRowNotificationMethodsRejectFreedModel(): void
+    {
+        $model = new TableModel(new ArrayTableModelDelegate([['a']], ['Col']));
+        $model->free();
+
+        foreach (['rowInserted', 'rowChanged', 'rowDeleted'] as $method) {
+            try {
+                $model->{$method}(0);
+                $this->fail("Expected LogicException for {$method}() on freed model");
+            } catch (\LogicException) {
+                $this->addToAssertionCount(1);
+            }
+        }
     }
 }

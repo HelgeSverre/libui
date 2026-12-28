@@ -20,19 +20,14 @@ use Libui\Text\OpenTypeFeatures;
 use Libui\Text\RichText;
 use Libui\Text\TextLayout;
 use Libui\Text\TextStyle;
-use PHPUnit\Framework\TestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Tests for the text subsystem (AttributedString, Attribute, FontDescriptor, TextLayout).
  * These classes are used for rich text rendering with custom attributes.
  */
-final class TextTest extends TestCase
+final class TextTest extends LibuiTestCase
 {
-    public static function setUpBeforeClass(): void
-    {
-        Ffi::init();
-    }
-
     // ========================================================================
     // ATTRIBUTED STRING TESTS
     // ========================================================================
@@ -89,7 +84,7 @@ final class TextTest extends TestCase
     public function testAttributedStringDelete(): void
     {
         $str = new AttributedString('Hello World');
-        $str->delete_(5, 11); // Delete " World" (positions 5-11)
+        $str->delete(5, 11); // Delete " World" (positions 5-11)
 
         $this->assertSame(5, $str->length());
     }
@@ -97,9 +92,9 @@ final class TextTest extends TestCase
     public function testAttributedStringSetAttribute(): void
     {
         $str = new AttributedString('Hello World');
-        $attr = new Attribute(AttributeType::Color, 0, 5);
+        $attr = Attribute::color(Color::black());
 
-        $result = $str->setAttribute($attr);
+        $result = $str->setAttribute($attr, 0, 5);
 
         $this->assertSame($str, $result);
     }
@@ -144,15 +139,24 @@ final class TextTest extends TestCase
     // ATTRIBUTE TESTS
     // ========================================================================
 
-    public function testAttributeConstructs(): void
+    public function testAttributeConstructorIsPrivateAndLegacyMethodsRemoved(): void
     {
-        $attr = new Attribute(AttributeType::Color, 0, 10);
-        $this->assertInstanceOf(Attribute::class, $attr);
+        $ref = new \ReflectionClass(Attribute::class);
+        $this->assertTrue($ref->getConstructor()?->isPrivate());
+        $this->assertFalse($ref->hasMethod('getStart'));
+        $this->assertFalse($ref->hasMethod('getEnd'));
+        $this->assertFalse($ref->hasMethod('fromColor'));
+        $this->assertFalse($ref->hasMethod('backgroundFromColor'));
+
+        $setAttr = new \ReflectionMethod(AttributedString::class, 'setAttribute');
+        $this->assertCount(3, $setAttr->getParameters());
+        $this->assertFalse($setAttr->getParameters()[1]->isOptional());
+        $this->assertFalse($setAttr->getParameters()[2]->isOptional());
     }
 
     public function testAttributeHandle(): void
     {
-        $attr = new Attribute(AttributeType::Weight, 0, 5);
+        $attr = Attribute::weight(TextWeight::Normal);
         $handle = $attr->handle();
 
         $this->assertInstanceOf(\FFI\CData::class, $handle);
@@ -162,58 +166,56 @@ final class TextTest extends TestCase
     public function testAttributeWithColor(): void
     {
         // Color attributes use RGBA values
-        $attr = new Attribute(AttributeType::Color, 0, 10, 1.0, 0.5, 0.25, 1.0);
-        $this->assertInstanceOf(Attribute::class, $attr);
-    }
-
-    public function testAttributeWithBackgroundColor(): void
-    {
-        $attr = new Attribute(AttributeType::Background, 0, 10, 0.0, 1.0, 0.0, 1.0);
-        $this->assertInstanceOf(Attribute::class, $attr);
-    }
-
-    public function testAttributeWithUnderline(): void
-    {
-        $attr = new Attribute(AttributeType::Underline, 0, 10, Underline::Single);
-        $this->assertInstanceOf(Attribute::class, $attr);
-    }
-
-    public function testAttributeWithUnderlineColor(): void
-    {
-        $attr = new Attribute(AttributeType::UnderlineColor, 0, 10, UnderlineColor::Custom);
-        $this->assertInstanceOf(Attribute::class, $attr);
-    }
-
-    public function testAttributeWithWeight(): void
-    {
-        $attr = new Attribute(AttributeType::Weight, 0, 10, TextWeight::Bold);
-        $this->assertInstanceOf(Attribute::class, $attr);
-    }
-
-    public function testAttributeWithItalic(): void
-    {
-        $attr = new Attribute(AttributeType::Italic, 0, 10, TextItalic::Italic);
-        $this->assertInstanceOf(Attribute::class, $attr);
-    }
-
-    public function testAttributeWithStretch(): void
-    {
-        $attr = new Attribute(AttributeType::Stretch, 0, 10, TextStretch::Expanded);
-        $this->assertInstanceOf(Attribute::class, $attr);
-    }
-
-    public function testAttributeFromColorBuildsValidColorAttribute(): void
-    {
-        $attr = Attribute::fromColor(Color::rgb(0x80_4020, 0.5));
-
+        $attr = Attribute::color(1.0, 0.5, 0.25, 1.0);
         $this->assertInstanceOf(Attribute::class, $attr);
         $this->assertFalse(\FFI::isNull($attr->handle()));
     }
 
-    public function testAttributeBackgroundFromColorBuildsValidAttribute(): void
+    public function testAttributeRgbFactory(): void
     {
-        $attr = Attribute::backgroundFromColor(Color::white());
+        $attr = Attribute::rgb(0x80_4020, 0.5);
+        $this->assertInstanceOf(Attribute::class, $attr);
+        $this->assertFalse(\FFI::isNull($attr->handle()));
+    }
 
+    public function testAttributeWithBackgroundColor(): void
+    {
+        $attr = Attribute::background(0.0, 1.0, 0.0, 1.0);
+        $this->assertInstanceOf(Attribute::class, $attr);
+        $this->assertFalse(\FFI::isNull($attr->handle()));
+    }
+
+    public function testAttributeWithUnderline(): void
+    {
+        $attr = Attribute::underline(Underline::Single);
+        $this->assertInstanceOf(Attribute::class, $attr);
+        $this->assertFalse(\FFI::isNull($attr->handle()));
+    }
+
+    public function testAttributeWithUnderlineColor(): void
+    {
+        $attr = Attribute::underlineColor(UnderlineColor::Custom);
+        $this->assertInstanceOf(Attribute::class, $attr);
+        $this->assertFalse(\FFI::isNull($attr->handle()));
+    }
+
+    public function testAttributeWithWeight(): void
+    {
+        $attr = Attribute::weight(TextWeight::Bold);
+        $this->assertInstanceOf(Attribute::class, $attr);
+        $this->assertFalse(\FFI::isNull($attr->handle()));
+    }
+
+    public function testAttributeWithItalic(): void
+    {
+        $attr = Attribute::italic(TextItalic::Italic);
+        $this->assertInstanceOf(Attribute::class, $attr);
+        $this->assertFalse(\FFI::isNull($attr->handle()));
+    }
+
+    public function testAttributeWithStretch(): void
+    {
+        $attr = Attribute::stretch(TextStretch::Expanded);
         $this->assertInstanceOf(Attribute::class, $attr);
         $this->assertFalse(\FFI::isNull($attr->handle()));
     }
@@ -230,19 +232,21 @@ final class TextTest extends TestCase
 
     public function testAttributeWithFontFamily(): void
     {
-        $attr = new Attribute(AttributeType::Family, 0, 10, 'Arial');
+        $attr = Attribute::family('Arial');
         $this->assertInstanceOf(Attribute::class, $attr);
+        $this->assertFalse(\FFI::isNull($attr->handle()));
     }
 
     public function testAttributeWithFontSize(): void
     {
-        $attr = new Attribute(AttributeType::Size, 0, 10, 14.0);
+        $attr = Attribute::size(14.0);
         $this->assertInstanceOf(Attribute::class, $attr);
+        $this->assertFalse(\FFI::isNull($attr->handle()));
     }
 
     public function testAttributeFree(): void
     {
-        $attr = new Attribute(AttributeType::Weight, 0, 5, TextWeight::Bold);
+        $attr = Attribute::weight(TextWeight::Bold);
         $attr->free();
 
         $this->expectException(\LogicException::class);
@@ -259,13 +263,22 @@ final class TextTest extends TestCase
         $this->assertInstanceOf(FontDescriptor::class, $font);
     }
 
-    public function testFontDescriptorHandle(): void
+    public function testFontDescriptorToCDataIsInternalAndLegacyMethodsRemoved(): void
     {
         $font = new FontDescriptor();
-        $handle = $font->handle();
+        $cdata = $font->toCData();
 
-        $this->assertInstanceOf(\FFI\CData::class, $handle);
-        $this->assertFalse(\FFI::isNull($handle));
+        $this->assertInstanceOf(\FFI\CData::class, $cdata);
+        $this->assertFalse(\FFI::isNull($cdata));
+
+        $ref = new \ReflectionClass(FontDescriptor::class);
+        $this->assertFalse($ref->hasMethod('addr'));
+        $this->assertFalse($ref->hasMethod('handle'));
+        $this->assertFalse($ref->hasMethod('free'));
+
+        $doc = $ref->getMethod('toCData')->getDocComment();
+        $this->assertIsString($doc);
+        $this->assertStringContainsString('@internal', $doc);
     }
 
     public function testFontDescriptorWithAllOptions(): void
@@ -340,15 +353,6 @@ final class TextTest extends TestCase
         $result = $font->setStretch(TextStretch::Condensed);
 
         $this->assertSame($font, $result);
-    }
-
-    public function testFontDescriptorFree(): void
-    {
-        $font = new FontDescriptor();
-        $font->free();
-
-        // FontDescriptor owns PHP-managed FFI memory; free() is a safe no-op.
-        $this->assertFalse(\FFI::isNull($font->handle()));
     }
 
     // ========================================================================
@@ -428,13 +432,13 @@ final class TextTest extends TestCase
         $str = new AttributedString('Hello World');
 
         // Add color attribute for "Hello"
-        $str->setAttribute(new Attribute(AttributeType::Color, 0, 5, 1.0, 0.0, 0.0, 1.0));
+        $str->setAttribute(Attribute::color(1.0, 0.0, 0.0, 1.0), 0, 5);
 
         // Add weight attribute for "World"
-        $str->setAttribute(new Attribute(AttributeType::Weight, 6, 11, TextWeight::Bold));
+        $str->setAttribute(Attribute::weight(TextWeight::Bold), 6, 11);
 
         // Add italic attribute for the whole string
-        $str->setAttribute(new Attribute(AttributeType::Italic, 0, 11, TextItalic::Italic));
+        $str->setAttribute(Attribute::italic(TextItalic::Italic), 0, 11);
 
         $this->assertSame(11, $str->length());
     }
@@ -444,13 +448,13 @@ final class TextTest extends TestCase
         $str = new AttributedString('Styled Text');
 
         // Set font family
-        $str->setAttribute(new Attribute(AttributeType::Family, 0, 11, 'Arial'));
+        $str->setAttribute(Attribute::family('Arial'), 0, 11);
 
         // Set font size
-        $str->setAttribute(new Attribute(AttributeType::Size, 0, 11, 16.0));
+        $str->setAttribute(Attribute::size(16.0), 0, 11);
 
         // Set font weight
-        $str->setAttribute(new Attribute(AttributeType::Weight, 0, 11, TextWeight::Bold));
+        $str->setAttribute(Attribute::weight(TextWeight::Bold), 0, 11);
 
         $this->assertSame(11, $str->length());
     }
@@ -459,8 +463,8 @@ final class TextTest extends TestCase
     {
         $str = new AttributedString('Underlined Text');
 
-        $str->setAttribute(new Attribute(AttributeType::Underline, 0, 15, Underline::Single));
-        $str->setAttribute(new Attribute(AttributeType::UnderlineColor, 0, 15, UnderlineColor::Custom));
+        $str->setAttribute(Attribute::underline(Underline::Single), 0, 15);
+        $str->setAttribute(Attribute::underlineColor(UnderlineColor::Custom), 0, 15);
 
         $this->assertSame(15, $str->length());
     }
@@ -553,16 +557,16 @@ final class TextTest extends TestCase
         $str = new AttributedString('Hello Beautiful World');
 
         // "Hello" in red bold (positions 0-4, length 5)
-        $str->setAttribute(new Attribute(AttributeType::Color, 0, 5, 1.0, 0.0, 0.0, 1.0));
-        $str->setAttribute(new Attribute(AttributeType::Weight, 0, 5, TextWeight::Bold));
+        $str->setAttribute(Attribute::color(1.0, 0.0, 0.0, 1.0), 0, 5);
+        $str->setAttribute(Attribute::weight(TextWeight::Bold), 0, 5);
 
         // " Beautiful" in green italic (positions 5-14, length 10 including spaces)
-        $str->setAttribute(new Attribute(AttributeType::Color, 5, 15, 0.0, 1.0, 0.0, 1.0));
-        $str->setAttribute(new Attribute(AttributeType::Italic, 5, 15, TextItalic::Italic));
+        $str->setAttribute(Attribute::color(0.0, 1.0, 0.0, 1.0), 5, 15);
+        $str->setAttribute(Attribute::italic(TextItalic::Italic), 5, 15);
 
         // "World" in blue underlined (positions 15-20, length 5)
-        $str->setAttribute(new Attribute(AttributeType::Color, 15, 20, 0.0, 0.0, 1.0, 1.0));
-        $str->setAttribute(new Attribute(AttributeType::Underline, 15, 20, Underline::Single));
+        $str->setAttribute(Attribute::color(0.0, 0.0, 1.0, 1.0), 15, 20);
+        $str->setAttribute(Attribute::underline(Underline::Single), 15, 20);
 
         $this->assertSame(21, $str->length());
     }
@@ -582,7 +586,7 @@ final class TextTest extends TestCase
 
         // Delete from position 6 to 17 (the " Beautiful " text)
         // Note: after insert, " Beautiful " is at positions 6-16 (11 bytes)
-        $str->delete_(6, 17); // Remove " Beautiful "
+        $str->delete(6, 17); // Remove " Beautiful "
         $this->assertSame(11, $str->length());
     }
 
@@ -619,26 +623,33 @@ final class TextTest extends TestCase
         $this->assertSame([], new TextStyle()->attributes());
     }
 
-    public function testTextStyleAcceptsColorObjectsAndNormalizesToArray(): void
+    public function testTextStyleAcceptsColorObjectsDirectly(): void
     {
-        $style = new TextStyle(color: Color::rgb(0xFF_8000), background: Color::white());
+        $fg = Color::rgb(0xFF_8000);
+        $bg = Color::white();
+        $style = new TextStyle(color: $fg, background: $bg);
 
-        $this->assertSame([1.0, 0x80 / 255, 0.0, 1.0], $style->color);
-        $this->assertSame([1.0, 1.0, 1.0, 1.0], $style->background);
+        $this->assertTrue(new \ReflectionClass(TextStyle::class)->isReadOnly());
+        $this->assertSame($fg, $style->color);
+        $this->assertSame($bg, $style->background);
     }
 
-    public function testTextStyleStillAcceptsColorArrays(): void
+    public function testTextStyleCoercesColorArraysToColor(): void
     {
-        $style = new TextStyle(color: [0.1, 0.2, 0.3]);
+        $style = new TextStyle(color: [0.1, 0.2, 0.3], background: [0.4, 0.5, 0.6, 0.7]);
 
-        $this->assertSame([0.1, 0.2, 0.3, 1.0], $style->color);
+        $this->assertInstanceOf(Color::class, $style->color);
+        $this->assertSame([0.1, 0.2, 0.3, 1.0], $style->color->toArray());
+        $this->assertInstanceOf(Color::class, $style->background);
+        $this->assertSame([0.4, 0.5, 0.6, 0.7], $style->background->toArray());
     }
 
     public function testTextStyleWithAcceptsColor(): void
     {
-        $derived = new TextStyle(color: [0.0, 0.0, 0.0])->with(color: Color::rgb(0x00_FF00));
+        $green = Color::rgb(0x00_FF00);
+        $derived = new TextStyle(color: [0.0, 0.0, 0.0])->with(color: $green);
 
-        $this->assertSame([0.0, 1.0, 0.0, 1.0], $derived->color);
+        $this->assertSame($green, $derived->color);
     }
 
     public function testTextStyleFontFallsBackToDefaults(): void
@@ -646,7 +657,7 @@ final class TextTest extends TestCase
         $font = new TextStyle()->font();
 
         $this->assertInstanceOf(FontDescriptor::class, $font);
-        $this->assertFalse(\FFI::isNull($font->handle()));
+        $this->assertFalse(\FFI::isNull($font->toCData()));
     }
 
     public function testTextStyleEmitsAnAttributePerSetField(): void
@@ -781,18 +792,22 @@ final class TextTest extends TestCase
 
     public function testAttributedStringDeleteAndText(): void
     {
+        $ref = new \ReflectionClass(AttributedString::class);
+        $this->assertFalse($ref->hasMethod('delete_'));
+        $this->assertFalse($ref->hasMethod('len'));
+
         $str = new AttributedString('Hello World');
         $this->assertSame('Hello World', $str->text());
 
         $result = $str->delete(5, 11);
         $this->assertSame($str, $result);
         $this->assertSame('Hello', $str->text());
-        $this->assertSame(5, $str->len());
+        $this->assertSame(5, $str->length());
 
-        // Unicode round-trip and delete_() deprecated alias compatibility.
+        // Unicode round-trip.
         $str->append(' 😀!');
         $this->assertSame('Hello 😀!', $str->text());
-        $str->delete_(6, 10);
+        $str->delete(6, 10);
         $this->assertSame('Hello !', $str->text());
     }
 
@@ -812,12 +827,7 @@ final class TextTest extends TestCase
         $this->assertSame($font2, $layout->font());
         $this->assertGreaterThan(0.0, $layout->extents()[0]);
 
-        // extentsCData() remains available for backwards compatibility and is marked @deprecated.
-        $extentsCData = $layout->extentsCData();
-        $this->assertGreaterThan(0.0, $extentsCData[0]);
-        $doc = new \ReflectionMethod(TextLayout::class, 'extentsCData')->getDocComment();
-        $this->assertIsString($doc);
-        $this->assertStringContainsString('@deprecated', $doc);
+        $this->assertFalse(new \ReflectionClass(TextLayout::class)->hasMethod('extentsCData'));
 
         $layout->free();
         $this->expectException(\LogicException::class);
@@ -864,11 +874,16 @@ final class TextTest extends TestCase
         $this->assertGreaterThan(0.0, $font->size());
     }
 
-    public function testTextStyleMergeAndColorValueGetters(): void
+    public function testTextStyleMergeAndTypedColorProperties(): void
     {
+        $ref = new \ReflectionClass(TextStyle::class);
+        $this->assertTrue($ref->isReadOnly());
+        $this->assertFalse($ref->hasMethod('colorValue'));
+        $this->assertFalse($ref->hasMethod('backgroundValue'));
+
         $empty = new TextStyle();
-        $this->assertNull($empty->colorValue());
-        $this->assertNull($empty->backgroundValue());
+        $this->assertNull($empty->color);
+        $this->assertNull($empty->background);
 
         $base = new TextStyle(
             family: 'Helvetica',
@@ -879,12 +894,10 @@ final class TextTest extends TestCase
             underline: Underline::Single,
         );
 
-        $fg = $base->colorValue();
-        $bg = $base->backgroundValue();
-        $this->assertInstanceOf(Color::class, $fg);
-        $this->assertInstanceOf(Color::class, $bg);
-        $this->assertSame(0x11_2233, $fg->toHex());
-        $this->assertSame(0xFF_FFEE, $bg->toHex());
+        $this->assertInstanceOf(Color::class, $base->color);
+        $this->assertInstanceOf(Color::class, $base->background);
+        $this->assertSame(0x11_2233, $base->color->toHex());
+        $this->assertSame(0xFF_FFEE, $base->background->toHex());
 
         $override = new TextStyle(weight: TextWeight::Bold, italic: TextItalic::Italic);
         $merged = $base->merge($override);
@@ -984,5 +997,183 @@ final class TextTest extends TestCase
         $bgFloats = Attribute::background(0.5, 0.6, 0.7, 0.8);
         $this->assertSame(AttributeType::Color->value, $ffi->uiAttributeGetType($fgFloats->handle()));
         $this->assertSame(AttributeType::Background->value, $ffi->uiAttributeGetType($bgFloats->handle()));
+    }
+
+    // ========================================================================
+    // VALIDATION & SAFETY REGRESSION TESTS
+    // ========================================================================
+
+    /** @return list<array{string}> */
+    public static function invalidUtf8Strings(): array
+    {
+        return [["Arial\0Bold"], ["\xFF"], ["\xF0\x9F"]];
+    }
+
+    /** @return list<array{float}> */
+    public static function invalidPositiveSizes(): array
+    {
+        return [[0.0], [-12.0], [\NAN], [\INF], [-\INF]];
+    }
+
+    #[DataProvider('invalidUtf8Strings')]
+    public function testFontDescriptorAndAttributeFamilyRejectInvalidUtf8AndNul(string $bad): void
+    {
+        try {
+            new FontDescriptor($bad);
+            $this->fail('Expected InvalidArgumentException from FontDescriptor::__construct()');
+        } catch (\InvalidArgumentException) {
+            $this->addToAssertionCount(1);
+        }
+
+        $font = new FontDescriptor('Helvetica');
+        try {
+            $font->setFamily($bad);
+            $this->fail('Expected InvalidArgumentException from FontDescriptor::setFamily()');
+        } catch (\InvalidArgumentException) {
+            $this->assertSame('Helvetica', $font->family());
+        }
+
+        $this->expectException(\InvalidArgumentException::class);
+        Attribute::family($bad);
+    }
+
+    #[DataProvider('invalidPositiveSizes')]
+    public function testFontDescriptorAndAttributeSizeRejectNonPositiveOrNonFinite(float $bad): void
+    {
+        try {
+            new FontDescriptor('Arial', $bad);
+            $this->fail('Expected InvalidArgumentException from FontDescriptor::__construct()');
+        } catch (\InvalidArgumentException) {
+            $this->addToAssertionCount(1);
+        }
+
+        $font = new FontDescriptor('Arial', 14.0);
+        try {
+            $font->setSize($bad);
+            $this->fail('Expected InvalidArgumentException from FontDescriptor::setSize()');
+        } catch (\InvalidArgumentException) {
+            $this->assertSame(14.0, $font->size());
+        }
+
+        $this->expectException(\InvalidArgumentException::class);
+        Attribute::size($bad);
+    }
+
+    /** @return list<array{int, TextWeight}> */
+    public static function intermediateWeights(): array
+    {
+        return [
+            [450,  TextWeight::Normal],
+            [460,  TextWeight::Medium],
+            [250,  TextWeight::UltraLight],
+            [550,  TextWeight::Medium],
+            [325,  TextWeight::Light],
+            [330,  TextWeight::Book],
+            [40,   TextWeight::Minimum],
+            [1200, TextWeight::Maximum],
+        ];
+    }
+
+    #[DataProvider('intermediateWeights')]
+    public function testFontDescriptorFromCDataSnapsIntermediateWeightsToNearestEnum(int $rawWeight, TextWeight $expected): void
+    {
+        $source = new FontDescriptor('Helvetica', 13.0);
+        $raw = $source->toCData();
+        // @phpstan-ignore property.notFound
+        $raw->Weight = $rawWeight;
+
+        $loaded = FontDescriptor::fromCData($raw);
+
+        $this->assertSame('Helvetica', $loaded->family());
+        $this->assertSame(13.0, $loaded->size());
+        $this->assertSame($expected, $loaded->weight());
+    }
+
+    public function testTextLayoutRejectsNonFiniteWidthAndAllowsNegativeOrZero(): void
+    {
+        $str = new AttributedString('Hello World');
+
+        foreach ([\NAN, \INF, -\INF] as $badWidth) {
+            try {
+                new TextLayout($str, null, $badWidth);
+                $this->fail('Expected InvalidArgumentException from TextLayout::__construct()');
+            } catch (\InvalidArgumentException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+
+        // Negative width is valid in libui (infinite wrap width).
+        $layout = new TextLayout($str, null, -1.0);
+        $this->assertSame(-1.0, $layout->width());
+        $this->assertGreaterThan(0.0, $layout->extents()[0]);
+
+        foreach ([\NAN, \INF, -\INF] as $badWidth) {
+            try {
+                $layout->setWidth($badWidth);
+                $this->fail('Expected InvalidArgumentException from TextLayout::setWidth()');
+            } catch (\InvalidArgumentException) {
+                $this->assertSame(-1.0, $layout->width());
+            }
+        }
+
+        $layout->setWidth(0.0);
+        $this->assertSame(0.0, $layout->width());
+        $layout->free();
+    }
+
+    public function testTextLayoutRejectsFreedStringAndFreedLayoutOperations(): void
+    {
+        $freedString = new AttributedString('gone');
+        $freedString->free();
+
+        try {
+            new TextLayout($freedString);
+            $this->fail('Expected LogicException constructing TextLayout from freed AttributedString');
+        } catch (\LogicException) {
+            $this->addToAssertionCount(1);
+        }
+
+        $layout = new TextLayout(new AttributedString('live'));
+        $layout->free();
+
+        foreach ([
+            $layout->handle(...),
+            static fn () => $layout->setWidth(100.0),
+            static fn () => $layout->setFont(new FontDescriptor()),
+            static fn () => $layout->setAlign(DrawTextAlign::Center),
+            $layout->extents(...),
+            $layout->height(...),
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('Expected LogicException on freed TextLayout');
+            } catch (\LogicException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function testAttributedStringAppendEmptyLeavesAttributeUntransferredAndRejectsReversedRange(): void
+    {
+        $str = new AttributedString('Hello');
+        $attr = Attribute::weight(TextWeight::Bold);
+
+        // Appending an empty string must leave the attribute live (not transferred).
+        $str->append('', $attr);
+        $this->assertSame('Hello', $str->text());
+        $this->assertFalse(\FFI::isNull($attr->handle()));
+
+        // Reversed range ($start > $end) must throw without transferring the attribute.
+        try {
+            $str->setAttribute($attr, 4, 1);
+            $this->fail('Expected InvalidArgumentException for reversed attribute range');
+        } catch (\InvalidArgumentException) {
+            $this->assertFalse(\FFI::isNull($attr->handle()));
+        }
+
+        // The untransferred attribute can still be applied to a valid non-empty range.
+        $str->setAttribute($attr, 0, 5);
+        $this->expectException(\LogicException::class);
+        $attr->handle();
     }
 }

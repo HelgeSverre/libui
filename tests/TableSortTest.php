@@ -56,4 +56,25 @@ final class TableSortTest extends LibuiTestCase
         $this->assertInstanceOf(SortIndicator::class, $indicator);
         $this->assertSame(SortIndicator::Descending, $indicator);
     }
+
+    public function testSortIndicatorRejectsOutOfBoundsColumns(): void
+    {
+        $table = $this->table(); // 1 column (index 0)
+
+        foreach ([-1, 1, 99] as $badCol) {
+            try {
+                $table->sortIndicator($badCol);
+                $this->fail("Expected OutOfBoundsException for sortIndicator({$badCol})");
+            } catch (\OutOfBoundsException) {
+                $this->addToAssertionCount(1);
+            }
+
+            try {
+                $table->setSortIndicator($badCol, SortIndicator::Ascending);
+                $this->fail("Expected OutOfBoundsException for setSortIndicator({$badCol})");
+            } catch (\OutOfBoundsException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
 }

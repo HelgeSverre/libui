@@ -30,6 +30,9 @@ final class FontDescriptor
         TextItalic $italic = TextItalic::Normal,
         TextStretch $stretch = TextStretch::Normal,
     ) {
+        self::assertFamily($family);
+        self::assertSize($size);
+
         $ffi = Ffi::get();
         $descriptor = $ffi->new('uiFontDescriptor');
 
@@ -87,6 +90,8 @@ final class FontDescriptor
 
     public function setFamily(string $family): self
     {
+        self::assertFamily($family);
+
         $ffi = Ffi::get();
         $bytes = \strlen($family);
         $buffer = $ffi->new('char[' . ($bytes + 1) . ']');
@@ -101,6 +106,7 @@ final class FontDescriptor
 
     public function setSize(float $size): self
     {
+        self::assertSize($size);
         $this->descriptor->Size = $size;
         return $this;
     }
@@ -130,13 +136,46 @@ final class FontDescriptor
      */
     public static function fromCData(\FFI\CData $descriptor): self
     {
+        $weight = (int) $descriptor->Weight;
+
         return new self(
             \FFI::string($descriptor->Family),
             $descriptor->Size,
-            TextWeight::from($descriptor->Weight),
+            TextWeight::tryFrom($weight) ?? self::nearestWeight($weight),
             TextItalic::from($descriptor->Italic),
             TextStretch::from($descriptor->Stretch),
         );
+    }
+
+    private static function assertFamily(string $family): void
+    {
+        if (\str_contains($family, "\0") || \preg_match('//u', $family) !== 1) {
+            throw new \InvalidArgumentException('Font family must be valid UTF-8 without NUL bytes.');
+        }
+    }
+
+    private static function assertSize(float $size): void
+    {
+        if (! \is_finite($size) || $size <= 0.0) {
+            throw new \InvalidArgumentException('Font size must be a finite positive number.');
+        }
+    }
+
+    private static function nearestWeight(int $weight): TextWeight
+    {
+        $cases = TextWeight::cases();
+        $nearest = $cases[0];
+        $bestDistance = \abs($nearest->value - $weight);
+
+        foreach ($cases as $case) {
+            $distance = \abs($case->value - $weight);
+            if ($distance < $bestDistance) {
+                $nearest = $case;
+                $bestDistance = $distance;
+            }
+        }
+
+        return $nearest;
     }
 
     public function family(): string
@@ -164,24 +203,9 @@ final class FontDescriptor
         return TextStretch::from($this->descriptor->Stretch);
     }
 
+    /** @internal */
     public function toCData(): \FFI\CData
     {
-        return $this->descriptor;
-    }
-
-    public function addr(): \FFI\CData
-    {
         return \FFI::addr($this->descriptor);
-    }
-
-    public function handle(): \FFI\CData
-    {
-        return $this->addr();
-    }
-
-    public function free(): void
-    {
-        // The struct is on the stack/FFI, nothing to free
-        // But we keep the method for API consistency
     }
 }

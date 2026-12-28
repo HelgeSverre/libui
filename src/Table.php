@@ -6,6 +6,7 @@ namespace Libui;
 
 use Libui\Generated\Enum\SortIndicator;
 use Libui\Generated\Enum\TableSelectionMode;
+use Libui\Generated\Enum\TableValueType;
 
 /**
  * A data-grid widget backed by a {@see TableModel}.
@@ -31,6 +32,9 @@ final class Table extends Control
     /** Kept so the model (and its handler/closures) outlive the table. */
     private TableModel $model;
 
+    /** Number of view columns appended to this table. */
+    private int $columnCount = 0;
+
     /**
      * uiTableTextColumnOptionalParams structs retained while libui holds their
      * pointers. Mirrors how {@see $params} is kept alive as a property.
@@ -43,16 +47,18 @@ final class Table extends Control
      * @param TableModel $model the data model backing the table
      * @param int|null $rowBackgroundModelColumn a Color model column to use for
      *        per-row background, or null for none. Read once by uiNewTable() and
-     *        immutable thereafter — there is no live setter (see setRowBackground).
+     *        immutable thereafter — there is no live setter.
      */
     public function __construct(TableModel $model, ?int $rowBackgroundModelColumn = null)
     {
         Ffi::assertInitialized();
         $ffi = Ffi::get();
+        $modelHandle = $model->handle();
         $this->model = $model;
+        $this->assertOptionalColorColumn($rowBackgroundModelColumn, 'Row background');
 
         $this->params = $ffi->new('uiTableParams');
-        $this->params->Model = $model->handle();
+        $this->params->Model = $modelHandle;
         $this->params->RowBackgroundColorModelColumn = $rowBackgroundModelColumn ?? self::NO_ROW_BACKGROUND;
 
         $this->initializeHandle($ffi->uiNewTable(\FFI::addr($this->params)));
@@ -133,8 +139,8 @@ final class Table extends Control
     }
 
     /**
-     * Append a read-only text column titled $name that reads from model column
-     * $modelColumn (String or Int values are both rendered as text).
+     * Append a text column titled $name that reads from model column
+     * $modelColumn (which must have type {@see TableValueType::String}).
      */
     public function appendTextColumn(
         string $name,
@@ -142,13 +148,20 @@ final class Table extends Control
         ?int $editableModelColumn = null,
         ?int $colorModelColumn = null,
     ): static {
+        $handle = $this->handle();
+        self::assertValidText($name, 'Column name');
+        $this->assertModelColumn($modelColumn, TableValueType::String, 'Text');
+        $this->assertEditableColumn($editableModelColumn, 'Editable');
+        $this->assertOptionalColorColumn($colorModelColumn, 'Color');
+
         Ffi::get()->uiTableAppendTextColumn(
-            $this->handle(),
+            $handle,
             $name,
             $modelColumn,
             $editableModelColumn ?? self::NEVER_EDITABLE,
             $this->textColumnParams($colorModelColumn),
         );
+        $this->columnCount++;
         return $this;
     }
 
@@ -173,30 +186,21 @@ final class Table extends Control
     }
 
     /**
-     * Point the table at a Color model column for per-row background. This is
-     * NOT a live setter: uiTableParams.RowBackgroundColorModelColumn is read once
-     * by uiNewTable() and cannot change afterward. The method exists only to point
-     * you at the constructor argument, and always throws.
-     */
-    public function setRowBackground(int $colorModelColumn): static
-    {
-        throw new \LogicException(
-            'Row background must be set at construction: new Table($model, rowBackgroundModelColumn: N). '
-            . 'uiTableParams.RowBackgroundColorModelColumn is read once by uiNewTable() and cannot change afterward.',
-        );
-    }
-
-    /**
      * Append a read-only image column titled $name that reads from model column
      * $imageModelColumn. The model should return Image instances or null for this column.
      */
     public function appendImageColumn(string $name, int $imageModelColumn): static
     {
+        $handle = $this->handle();
+        self::assertValidText($name, 'Column name');
+        $this->assertModelColumn($imageModelColumn, TableValueType::Image, 'Image');
+
         Ffi::get()->uiTableAppendImageColumn(
-            $this->handle(),
+            $handle,
             $name,
             $imageModelColumn,
         );
+        $this->columnCount++;
         return $this;
     }
 
@@ -212,14 +216,22 @@ final class Table extends Control
         ?int $textEditableModelColumn = null,
         ?int $colorModelColumn = null,
     ): static {
+        $handle = $this->handle();
+        self::assertValidText($name, 'Column name');
+        $this->assertModelColumn($imageModelColumn, TableValueType::Image, 'Image');
+        $this->assertModelColumn($textModelColumn, TableValueType::String, 'Text');
+        $this->assertEditableColumn($textEditableModelColumn, 'Text editable');
+        $this->assertOptionalColorColumn($colorModelColumn, 'Color');
+
         Ffi::get()->uiTableAppendImageTextColumn(
-            $this->handle(),
+            $handle,
             $name,
             $imageModelColumn,
             $textModelColumn,
             $textEditableModelColumn ?? self::NEVER_EDITABLE,
             $this->textColumnParams($colorModelColumn),
         );
+        $this->columnCount++;
         return $this;
     }
 
@@ -229,12 +241,18 @@ final class Table extends Control
      */
     public function appendCheckboxColumn(string $name, int $modelColumn, ?int $editableModelColumn = null): static
     {
+        $handle = $this->handle();
+        self::assertValidText($name, 'Column name');
+        $this->assertModelColumn($modelColumn, TableValueType::Int, 'Checkbox');
+        $this->assertEditableColumn($editableModelColumn, 'Editable');
+
         Ffi::get()->uiTableAppendCheckboxColumn(
-            $this->handle(),
+            $handle,
             $name,
             $modelColumn,
             $editableModelColumn ?? self::NEVER_EDITABLE,
         );
+        $this->columnCount++;
         return $this;
     }
 
@@ -251,8 +269,16 @@ final class Table extends Control
         ?int $textEditableModelColumn = null,
         ?int $colorModelColumn = null,
     ): static {
+        $handle = $this->handle();
+        self::assertValidText($name, 'Column name');
+        $this->assertModelColumn($checkboxModelColumn, TableValueType::Int, 'Checkbox');
+        $this->assertModelColumn($textModelColumn, TableValueType::String, 'Text');
+        $this->assertEditableColumn($checkboxEditableModelColumn, 'Checkbox editable');
+        $this->assertEditableColumn($textEditableModelColumn, 'Text editable');
+        $this->assertOptionalColorColumn($colorModelColumn, 'Color');
+
         Ffi::get()->uiTableAppendCheckboxTextColumn(
-            $this->handle(),
+            $handle,
             $name,
             $checkboxModelColumn,
             $checkboxEditableModelColumn ?? self::NEVER_EDITABLE,
@@ -260,6 +286,7 @@ final class Table extends Control
             $textEditableModelColumn ?? self::NEVER_EDITABLE,
             $this->textColumnParams($colorModelColumn),
         );
+        $this->columnCount++;
         return $this;
     }
 
@@ -269,11 +296,16 @@ final class Table extends Control
      */
     public function appendProgressBarColumn(string $name, int $modelColumn): static
     {
+        $handle = $this->handle();
+        self::assertValidText($name, 'Column name');
+        $this->assertModelColumn($modelColumn, TableValueType::Int, 'Progress bar');
+
         Ffi::get()->uiTableAppendProgressBarColumn(
-            $this->handle(),
+            $handle,
             $name,
             $modelColumn,
         );
+        $this->columnCount++;
         return $this;
     }
 
@@ -289,12 +321,18 @@ final class Table extends Control
      */
     public function appendButtonColumn(string $name, int $modelColumn, ?int $clickableModelColumn = null): static
     {
+        $handle = $this->handle();
+        self::assertValidText($name, 'Column name');
+        $this->assertModelColumn($modelColumn, TableValueType::String, 'Button');
+        $this->assertEditableColumn($clickableModelColumn, 'Clickable');
+
         Ffi::get()->uiTableAppendButtonColumn(
-            $this->handle(),
+            $handle,
             $name,
             $modelColumn,
             $clickableModelColumn ?? self::NEVER_EDITABLE,
         );
+        $this->columnCount++;
         return $this;
     }
 
@@ -314,13 +352,19 @@ final class Table extends Control
     /** Get a column's width in pixels. */
     public function columnWidth(int $column): int
     {
-        return Ffi::get()->uiTableColumnWidth($this->handle(), $column);
+        $handle = $this->handle();
+        $this->assertViewColumn($column);
+
+        return Ffi::get()->uiTableColumnWidth($handle, $column);
     }
 
     /** Set a column's width in pixels. */
     public function setColumnWidth(int $column, int $width): static
     {
-        Ffi::get()->uiTableColumnSetWidth($this->handle(), $column, $width);
+        $handle = $this->handle();
+        $this->assertViewColumn($column);
+
+        Ffi::get()->uiTableColumnSetWidth($handle, $column, $width);
         return $this;
     }
 
@@ -379,28 +423,45 @@ final class Table extends Control
      */
     public function setSelectedRows(array $rows): static
     {
+        $handle = $this->handle();
         $ffi = Ffi::get();
         $sel = $ffi->new('uiTableSelection');
 
         if ($rows === []) {
             $sel->NumRows = 0;
             $sel->Rows = null;
-            $ffi->uiTableSetSelection($this->handle(), \FFI::addr($sel));
+            $ffi->uiTableSetSelection($handle, \FFI::addr($sel));
             return $this;
         }
 
-        $rows = array_values($rows);
-        $count = \count($rows);
+        $numRows = $this->model->numRows();
+        $validated = [];
+        foreach ($rows as $row) {
+            /** @phpstan-ignore function.alreadyNarrowedType */
+            if (! \is_int($row)) {
+                throw new \InvalidArgumentException(
+                    \sprintf('Selected row index must be an int, got %s.', \get_debug_type($row)),
+                );
+            }
+            if ($row < 0 || $row >= $numRows) {
+                throw new \OutOfBoundsException(
+                    \sprintf('Selected row %d is out of bounds for model with %d row(s).', $row, $numRows),
+                );
+            }
+            $validated[] = $row;
+        }
+
+        $count = \count($validated);
 
         // Allocate a C int[] for the row indices and keep it alive for the call.
         $buffer = $ffi->new("int[{$count}]");
-        foreach ($rows as $i => $row) {
+        foreach ($validated as $i => $row) {
             $buffer[$i] = $row;
         }
 
         $sel->NumRows = $count;
         $sel->Rows = $ffi->cast('int *', \FFI::addr($buffer[0]));
-        $ffi->uiTableSetSelection($this->handle(), \FFI::addr($sel));
+        $ffi->uiTableSetSelection($handle, \FFI::addr($sel));
 
         return $this;
     }
@@ -488,7 +549,10 @@ final class Table extends Control
      */
     public function setSortIndicator(int $column, SortIndicator $indicator): static
     {
-        Ffi::get()->uiTableHeaderSetSortIndicator($this->handle(), $column, $indicator->value);
+        $handle = $this->handle();
+        $this->assertViewColumn($column);
+
+        Ffi::get()->uiTableHeaderSetSortIndicator($handle, $column, $indicator->value);
         return $this;
     }
 
@@ -497,6 +561,69 @@ final class Table extends Control
      */
     public function sortIndicator(int $column): SortIndicator
     {
-        return SortIndicator::from(Ffi::get()->uiTableHeaderSortIndicator($this->handle(), $column));
+        $handle = $this->handle();
+        $this->assertViewColumn($column);
+
+        return SortIndicator::from(Ffi::get()->uiTableHeaderSortIndicator($handle, $column));
+    }
+
+    private static function assertValidText(string $value, string $paramName): void
+    {
+        if (\str_contains($value, "\0")) {
+            throw new \InvalidArgumentException("{$paramName} must not contain NUL bytes.");
+        }
+        if (\preg_match('//u', $value) !== 1) {
+            throw new \InvalidArgumentException("{$paramName} must be valid UTF-8.");
+        }
+    }
+
+    private function assertModelColumn(int $column, TableValueType $expected, string $role): void
+    {
+        $numColumns = $this->model->numColumns();
+        if ($column < 0 || $column >= $numColumns) {
+            throw new \OutOfBoundsException(
+                \sprintf('%s column %d is out of bounds for model with %d column(s).', $role, $column, $numColumns),
+            );
+        }
+
+        $actual = $this->model->columnType($column);
+        if ($actual !== $expected) {
+            throw new \InvalidArgumentException(
+                \sprintf(
+                    '%s column %d has model type %s, expected %s.',
+                    $role,
+                    $column,
+                    $actual->name,
+                    $expected->name,
+                ),
+            );
+        }
+    }
+
+    private function assertEditableColumn(?int $column, string $role): void
+    {
+        if ($column === null || $column === self::ALWAYS_EDITABLE || $column === self::NEVER_EDITABLE) {
+            return;
+        }
+
+        $this->assertModelColumn($column, TableValueType::Int, $role);
+    }
+
+    private function assertOptionalColorColumn(?int $column, string $role): void
+    {
+        if ($column === null) {
+            return;
+        }
+
+        $this->assertModelColumn($column, TableValueType::Color, $role);
+    }
+
+    private function assertViewColumn(int $column): void
+    {
+        if ($column < 0 || $column >= $this->columnCount) {
+            throw new \OutOfBoundsException(
+                \sprintf('Table column %d is out of bounds (table has %d column(s)).', $column, $this->columnCount),
+            );
+        }
     }
 }

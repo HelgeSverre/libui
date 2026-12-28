@@ -37,28 +37,6 @@ class MenuItem extends Control
     }
 
     /**
-     * Registers a callback for when the menu item is clicked.
-     *
-     * @param callable(static, \FFI\CData): void $cb Receives this menu item and the source uiWindow handle.
-     * @note Only one callback can be registered at a time.
-     * @note Registering a second handler supersedes the first at the C level; the prior trampoline stays retained for the lifetime of this object.
-     *
-     * libui: uiMenuItemOnClicked
-     */
-    public function onClicked(callable $cb): static
-    {
-        $fn = static::keep(function ($sender, $window, $data) use ($cb) {
-            try {
-                $cb($this, $window);
-            } catch (\Throwable $exception) {
-                \fwrite(\STDERR, "[onClicked] {$exception->getMessage()}\n");
-            }
-        });
-        \Libui\Ffi::get()->uiMenuItemOnClicked($this->handle(), $fn, null);
-        return $this;
-    }
-
-    /**
      * Returns whether or not the menu item's checkbox is checked. To be used only with items created via uiMenuAppendCheckI...
      *
      * @return bool `TRUE` if checked, `FALSE` otherwise.

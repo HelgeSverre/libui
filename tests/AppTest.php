@@ -5,9 +5,12 @@ declare(strict_types=1);
 namespace Libui\Tests;
 
 use Libui\App;
+use Libui\Control;
 use Libui\Ffi;
 use Libui\Window;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 
 /**
  * Tests for the App facade class.
@@ -16,102 +19,170 @@ use PHPUnit\Framework\Attributes\Group;
 #[Group('smoke')]
 final class AppTest extends LibuiTestCase
 {
-    public function testAppNewCreatesInstance(): void
-    {
-        $app = App::new();
-        $this->assertInstanceOf(App::class, $app);
-    }
-
-    public function testAppNewReturnsNewInstanceEachTime(): void
+    public function testAppNewReturnsDistinctInstances(): void
     {
         $app1 = App::new();
         $app2 = App::new();
 
+        $this->assertInstanceOf(App::class, $app1);
         $this->assertNotSame($app1, $app2);
     }
 
-    public function testAppWindowRegistersWindow(): void
-    {
-        $app = App::new();
-        $window = new Window('Test', 100, 100, false);
-
-        $result = $app->window($window);
-
-        $this->assertSame($app, $result);
-    }
-
-    public function testAppMultipleWindowsCanBeRegistered(): void
+    public function testAppWindowIsFluentAndAcceptsMultipleWindows(): void
     {
         $app = App::new();
         $window1 = new Window('Window 1', 100, 100, false);
         $window2 = new Window('Window 2', 100, 100, false);
 
-        $result = $app->window($window1)->window($window2);
-
-        $this->assertSame($app, $result);
+        $this->assertSame($app, $app->window($window1)->window($window2));
     }
 
-    public function testAppOnShouldQuitRegistersHandler(): void
+    public function testAppRejectsDuplicateWindows(): void
     {
         $app = App::new();
+        $window = new Window('Only once', 100, 100, false);
+        $app->window($window);
 
-        $result = $app->onShouldQuit(static fn (): bool => true);
-
-        $this->assertSame($app, $result);
+        $this->expectException(\LogicException::class);
+        $app->window($window);
     }
 
-    public function testAppOnShouldQuitWithFalseVetoesQuit(): void
+    public function testAppRejectsDestroyedWindow(): void
     {
         $app = App::new();
+        $window = new Window('Destroyed', 100, 100, false);
+        $window->destroy();
 
-        $result = $app->onShouldQuit(static fn (): bool => false);
-
-        $this->assertSame($app, $result);
+        $this->expectException(\LogicException::class);
+        $app->window($window);
     }
 
-    public function testAppOnShouldQuitCanAccessExternalState(): void
+    public function testAppRequiresAWindowBeforeRunWithoutUninitingSession(): void
     {
-        $app = App::new();
-        $canQuit = true;
+        try {
+            App::new()->run();
+            $this->fail('Expected LogicException when running App with no windows.');
+        } catch (\LogicException) {
+            $this->assertTrue(Ffi::isInitialized());
+        }
+    }
 
-        $result = $app->onShouldQuit(static function () use (&$canQuit): bool {
-            return $canQuit;
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testAppRunInstallsOnShouldQuitHandlerAndRespectsAllowAndVeto(): void
+    {
+        $allowQuit = false;
+        $calls = 0;
+        $vetoReturn = null;
+        $allowReturn = null;
+
+        $window = new Window('ShouldQuit', 100, 100, false);
+        $app = App::new()
+            ->window($window)
+            ->onShouldQuit(static function () use (&$allowQuit, &$calls): bool {
+                ++$calls;
+                return $allowQuit;
+            });
+
+        $retainedProp = new \ReflectionProperty(Ffi::class, 'retained');
+
+        Ffi::queueMain(static function () use ($retainedProp, &$allowQuit, &$vetoReturn, &$allowReturn): void {
+            /** @var list<callable> $retained */
+            $retained = $retainedProp->getValue();
+            // App::run() registers Ffi::onShouldQuit() after this queueMain() call, so it is the newest retained trampoline.
+            $trampoline = $retained[\count($retained) - 1];
+
+            $allowQuit = false;
+            $vetoReturn = $trampoline(null);
+
+            $allowQuit = true;
+            $allowReturn = $trampoline(null);
+
+            Ffi::quit();
         });
 
-        $this->assertSame($app, $result);
+        $app->run();
+
+        $this->assertSame(2, $calls);
+        $this->assertSame(0, $vetoReturn);
+        $this->assertSame(1, $allowReturn);
     }
 
-    /**
-     * Test that App::run() initializes libui, shows windows, and runs the loop.
-     * This is a smoke test that verifies the basic flow works.
-     * We can't test the full event loop without actually running it.
-     */
-    public function testAppRunInitializesAndRunsEventLoop(): void
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function testPrimaryWindowCloseQuitsAppWhileSecondaryCloseDoesNot(): void
     {
-        $app = App::new();
-        $window = new Window('Test App', 100, 100, false);
+        $primary = new Window('Primary', 100, 100, false);
+        $secondary = new Window('Secondary', 100, 100, false);
 
-        $this->assertSame($window, $window->onClosing(static function (): bool {
-            Ffi::quit();
-            return true;
-        }));
+        $primaryClosed = 0;
+        $secondaryClosed = 0;
+        $primary->onClose(static function () use (&$primaryClosed): void {
+            ++$primaryClosed;
+        });
+        $secondary->onClose(static function () use (&$secondaryClosed): void {
+            ++$secondaryClosed;
+        });
 
-        $this->assertSame($app, $app->window($window));
+        $secondaryRet = null;
+        $primaryRet = null;
+        $secondaryDestroyedAfterClose = false;
+        $primaryAliveAfterSecondaryClose = false;
+        $runningAfterSecondaryClose = false;
+
+        $secondaryHandle = $secondary->asControl();
+        $primaryHandle = $primary->asControl();
+
+        Ffi::queueMain(static function () use (
+            $primary,
+            $secondary,
+            $secondaryHandle,
+            $primaryHandle,
+            &$secondaryRet,
+            &$primaryRet,
+            &$secondaryDestroyedAfterClose,
+            &$primaryAliveAfterSecondaryClose,
+            &$runningAfterSecondaryClose,
+        ): void {
+            $callbacks = Control::retainedCallbacks();
+            $secondaryTrampoline = $callbacks[\count($callbacks) - 1];
+            $primaryTrampoline = $callbacks[\count($callbacks) - 2];
+
+            // Closing the secondary window marks it destroyed without quitting the loop.
+            $secondaryRet = $secondaryTrampoline(null, null);
+            if ($secondaryRet !== 0) {
+                Ffi::get()->uiControlDestroy($secondaryHandle);
+            }
+            $secondaryDestroyedAfterClose = $secondary->isDestroyed();
+            $primaryAliveAfterSecondaryClose = ! $primary->isDestroyed();
+            $runningAfterSecondaryClose = Ffi::isMainRunning();
+
+            // Closing the primary window quits the app.
+            $primaryRet = $primaryTrampoline(null, null);
+            if ($primaryRet !== 0) {
+                Ffi::get()->uiControlDestroy($primaryHandle);
+            }
+        });
+
+        App::new()->window($primary)->window($secondary)->run();
+
+        $this->assertSame(1, $secondaryRet);
+        $this->assertSame(1, $primaryRet);
+        $this->assertTrue($secondaryDestroyedAfterClose);
+        $this->assertTrue($primaryAliveAfterSecondaryClose);
+        $this->assertTrue($runningAfterSecondaryClose);
+        $this->assertSame(1, $secondaryClosed);
+        $this->assertSame(1, $primaryClosed);
+        $this->assertTrue($primary->isDestroyed());
+        $this->assertTrue($secondary->isDestroyed());
     }
 
     /**
      * Drive the full App lifecycle in a child process so the blocking event
      * loop never freezes the test runner.
-     *
-     * The child builds a window, queues a timer that destroys the window and
-     * quits (destroying before quit avoids libui's leak-check abort during
-     * uiUninit), runs App::run() to completion, prints a sentinel, and exits 0.
-     * We assert on the real outcome: a clean exit code AND a stderr with no
-     * abort/leak diagnostic — not merely that the child "started".
      */
     public function testAppFullLifecycleInSubprocess(): void
     {
-        // proc_open with pipes is available on every supported platform.
         $autoloadPath = __DIR__ . '/../vendor/autoload.php';
         $script = <<<PHP
             <?php
@@ -131,16 +202,11 @@ final class AppTest extends LibuiTestCase
             \$window->setChild(\$button);
             \$app->window(\$window);
 
-            // Headless: nobody clicks the button, so a timer drives the quit.
-            // Destroy the window first so uiUninit()'s leak check stays clean,
-            // then ask the loop to return.
-            Ffi::timer(50, function () use (\$window): bool {
-                \$window->destroy();
+            Ffi::queueMain(static function (): void {
                 Ffi::quit();
-                return false; // one-shot
             });
 
-            \$app->run(); // initialises, runs the loop, then uninits
+            \$app->run();
 
             fwrite(STDOUT, "LIBUI_LIFECYCLE_OK\\n");
             exit(0);
@@ -179,7 +245,6 @@ final class AppTest extends LibuiTestCase
                 $stdout,
                 'the child should run App::run() to completion and print its sentinel',
             );
-            // libui aborts (and GTK warns) on leaks/misuse; none of those must appear.
             $this->assertDoesNotMatchRegularExpression(
                 '/abort|leak|Assertion|Fatal error|uncaught/i',
                 $stderr,
@@ -188,106 +253,5 @@ final class AppTest extends LibuiTestCase
         } finally {
             @unlink($scriptPath);
         }
-    }
-
-    public function testAppWithShouldQuitHandlerWorks(): void
-    {
-        $app = App::new();
-        $window = new Window('Test', 100, 100, false);
-        $shouldQuit = true;
-
-        $result = $app
-            ->window($window)
-            ->onShouldQuit(static function () use (&$shouldQuit): bool {
-                return $shouldQuit;
-            });
-
-        $this->assertSame($app, $result);
-    }
-
-    public function testAppWithoutShouldQuitHandlerAllowsQuit(): void
-    {
-        $app = App::new();
-        $window = new Window('Test', 100, 100, false);
-
-        // No onShouldQuit handler - should allow quit by default
-        $this->assertSame($app, $app->window($window));
-    }
-
-    public function testAppWithVetoingShouldQuitHandler(): void
-    {
-        $app = App::new();
-        $window = new Window('Test', 100, 100, false);
-        $documentSaved = false;
-
-        $result = $app
-            ->window($window)
-            ->onShouldQuit(static function () use (&$documentSaved): bool {
-                return $documentSaved;
-            });
-
-        $this->assertSame($app, $result);
-    }
-
-    public function testAppWindowMethodIsFluent(): void
-    {
-        $app = App::new();
-        $window1 = new Window('W1', 100, 100, false);
-        $window2 = new Window('W2', 100, 100, false);
-
-        $result = $app->window($window1)->window($window2);
-
-        $this->assertSame($app, $result);
-    }
-
-    public function testAppRejectsDuplicateWindows(): void
-    {
-        $app = App::new();
-        $window = new Window('Only once', 100, 100, false);
-        $app->window($window);
-
-        $this->expectException(\LogicException::class);
-        $app->window($window);
-    }
-
-    public function testAppRequiresAWindowBeforeRun(): void
-    {
-        $this->expectException(\LogicException::class);
-        App::new()->run();
-    }
-
-    public function testAppOnShouldQuitMethodIsFluent(): void
-    {
-        $app = App::new();
-
-        $result = $app->onShouldQuit(static fn (): bool => true);
-
-        $this->assertSame($app, $result);
-    }
-
-    public function testAppChaining(): void
-    {
-        $app = App::new();
-        $window = new Window('Test', 100, 100, false);
-
-        $result = $app
-            ->window($window)
-            ->onShouldQuit(static fn (): bool => true);
-
-        $this->assertSame($app, $result);
-    }
-
-    public function testPrimaryWindowClosingQuitsApp(): void
-    {
-        // The App class sets up that closing the first (primary) window quits the app
-        // We can verify this by checking the onClosing handler is installed
-
-        $app = App::new();
-        $window = new Window('Primary', 100, 100, false);
-        $secondaryWindow = new Window('Secondary', 100, 100, false);
-
-        $result = $app->window($window)->window($secondaryWindow);
-
-        $this->assertSame($app, $result);
     }
 }

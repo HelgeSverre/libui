@@ -743,9 +743,3 @@ parameters:
 			identifier: property.notFound
 			count: 4
 			path: tests/WidgetTest.php
-
-		-
-			message: '#^Offset ''doc_overrides'' does not exist on array\{skip_types\: list\<string\>, constructors\: array\<string, array\{primary\?\: string\|null, factories\?\: array\<string, string\>\}\>, bool_funcs\: list\<string\>, flag_enums\: list\<string\>, facade_funcs\: list\<string\>, deviating_callbacks\: array\<string, string\>\}\.$#'
-			identifier: offsetAccess.notFound
-			count: 1
-			path: tools/generate.php

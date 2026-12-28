@@ -84,6 +84,9 @@ abstract class Control
     protected function replaceChild(?Control $child): void
     {
         foreach ($this->children as $old) {
+            if ($old !== $child) {
+                $this->notifyAncestorsDetached($old);
+            }
             $old->owner = null;
         }
         $this->children = [];
@@ -109,7 +112,9 @@ abstract class Control
 
     protected function releaseChild(int $index): void
     {
-        $this->children[$index]->owner = null;
+        $child = $this->children[$index];
+        $this->notifyAncestorsDetached($child);
+        $child->owner = null;
         \array_splice($this->children, $index, 1);
     }
 
@@ -118,6 +123,28 @@ abstract class Control
         $child->assertAlive();
         if ($child->owner?->get() !== $this) {
             throw new \LogicException('The reference control must belong to this container.');
+        }
+    }
+
+    /** Whether $candidate is a strict descendant of this control in the ownership tree. */
+    protected function ownsDescendant(Control $candidate): bool
+    {
+        for ($ancestor = $candidate->owner?->get(); $ancestor !== null; $ancestor = $ancestor->owner?->get()) {
+            if ($ancestor === $this) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Hook invoked on ancestors when a descendant subtree is about to be detached or destroyed. */
+    protected function onDescendantDetached(Control $detached): void {}
+
+    private function notifyAncestorsDetached(Control $detached): void
+    {
+        for ($ancestor = $this; $ancestor !== null; $ancestor = $ancestor->owner?->get()) {
+            $ancestor->onDescendantDetached($detached);
         }
     }
 
@@ -318,6 +345,12 @@ abstract class Control
     /** Record destruction performed by a native lifecycle callback. */
     protected function markDestroyed(): void
     {
+        if ($this->destroyed) {
+            return;
+        }
+        if ($this->owner !== null) {
+            $this->notifyAncestorsDetached($this);
+        }
         $this->destroyed = true;
         foreach ($this->children as $child) {
             $child->markDestroyed();

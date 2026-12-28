@@ -26,19 +26,6 @@ class FontButton extends Control
     }
 
     /**
-     * Returns the selected font.
-     *
-     * @note Make sure to call `uiFreeFontButtonFont()` to free all allocated resources within $desc.
-     *
-     * libui: uiFontButtonFont
-     */
-    public function font(\FFI\CData $desc): static
-    {
-        \Libui\Ffi::get()->uiFontButtonFont($this->handle(), $desc);
-        return $this;
-    }
-
-    /**
      * Registers a callback for when the font is changed.
      *
      * @param callable(static): void $cb Receives this widget.

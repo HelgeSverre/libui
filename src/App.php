@@ -51,13 +51,22 @@ final class App
         return $this;
     }
 
-    /** Initialize libui, show the windows, run the loop until quit, then uninit. */
+    /** Show the registered windows, run the loop until quit, then uninit. */
     public function run(): void
     {
         if ($this->windows === []) {
             throw new \LogicException('Register at least one window before running the app.');
         }
-        Ffi::init();
+        Ffi::assertInitialized();
+        if (Ffi::isMainRunning()) {
+            throw new \LogicException('The native main loop cannot be entered recursively.');
+        }
+        foreach ($this->windows as $window) {
+            if ($window->isDestroyed()) {
+                throw new \LogicException('Cannot run App with a destroyed window.');
+            }
+        }
+
         try {
             if ($this->shouldQuit !== null) {
                 Ffi::onShouldQuit($this->shouldQuit);

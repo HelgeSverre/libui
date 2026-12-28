@@ -160,10 +160,9 @@ foreach ($files as $file) {
     }
     // The Libui\Generated\ namespace is implementation detail: the public,
     // hand-written Libui\X subclasses are documented instead (with their inherited
-    // generated methods folded in). Keep only the public-facing generated bits:
-    // the enums/flags and the Ui dialog facade.
+    // generated methods folded in). Keep only the public-facing enums and flags.
     if (str_starts_with($fqcn, 'Libui\\Generated\\')) {
-        $keep = str_starts_with($fqcn, 'Libui\\Generated\\Enum\\') || str_starts_with($fqcn, 'Libui\\Generated\\Flags\\') || $fqcn === 'Libui\\Generated\\Ui';
+        $keep = str_starts_with($fqcn, 'Libui\\Generated\\Enum\\') || str_starts_with($fqcn, 'Libui\\Generated\\Flags\\');
         if (! $keep) {
             continue;
         }
@@ -181,7 +180,7 @@ foreach ($classes as $fqcn) {
         in_array($short, ['Table', 'TableModel', 'TableModelDelegate', 'ArrayTableModelDelegate'], true) => 'Tables',
         str_starts_with($fqcn, 'Libui\\Draw\\') || in_array($short, ['Area', 'AreaDelegate', 'Color'], true) => 'Drawing',
         str_starts_with($fqcn, 'Libui\\Text\\') => 'Text',
-        in_array($short, ['Dialogs', 'Ui'], true) => 'Dialogs',
+        $short === 'Dialogs' => 'Dialogs',
         str_starts_with($fqcn, 'Libui\\Utils\\') || $short === 'Image' => 'Utilities',
         str_starts_with($fqcn, 'Libui\\Testing\\') => 'Testing',
         str_starts_with($fqcn, 'Libui\\Exception\\') => 'Exceptions',

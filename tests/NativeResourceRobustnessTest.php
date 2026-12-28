@@ -9,13 +9,17 @@ use Libui\AreaDelegate;
 use Libui\Draw\Path;
 use Libui\Ffi;
 use Libui\Generated\Enum\TableValueType;
+use Libui\Generated\Enum\TextItalic;
+use Libui\Generated\Enum\TextWeight;
 use Libui\Table;
 use Libui\TableModel;
 use Libui\TableModelDelegate;
 use Libui\Text\Attribute;
 use Libui\Text\AttributedString;
 use Libui\Text\OpenTypeFeatures;
+use Libui\Text\RichText;
 use Libui\Text\TextLayout;
+use Libui\Text\TextStyle;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\PreserveGlobalState;
 use PHPUnit\Framework\Attributes\RunTestsInSeparateProcesses;
@@ -57,7 +61,7 @@ final class NativeResourceRobustnessTest extends TestCase
         try {
             match ($operation) {
                 'insert' => $text->insert('x', $start),
-                'delete' => $text->delete_($start, $end),
+                'delete' => $text->delete($start, $end),
                 default => $text->setAttribute(Attribute::size(14), $start, $end),
             };
             $this->fail('Invalid byte range accepted');
@@ -70,9 +74,9 @@ final class NativeResourceRobustnessTest extends TestCase
     public function testUnicodeEditsUseByteOffsetsAndAllowEmptyRanges(): void
     {
         $text = new AttributedString('A😀Z');
-        $text->insert('👩‍💻', 5)->delete_(1, 5)->delete_(0, 0);
+        $text->insert('👩‍💻', 5)->delete(1, 5)->delete(0, 0);
         $this->assertSame('A👩‍💻Z', Ffi::get()->uiAttributedStringString($text->handle()));
-        $this->assertSame(strlen('A👩‍💻Z'), $text->len());
+        $this->assertSame(strlen('A👩‍💻Z'), $text->length());
     }
 
     /** @return list<array{string}> */
@@ -91,6 +95,25 @@ final class NativeResourceRobustnessTest extends TestCase
         } catch (\InvalidArgumentException) {
             $this->assertSame('safe', Ffi::get()->uiAttributedStringString($text->handle()));
         }
+
+        $attr = Attribute::size(14);
+        try {
+            $text->append($invalid, $attr);
+            $this->fail('Invalid text accepted in append()');
+        } catch (\InvalidArgumentException) {
+            $this->assertSame('safe', $text->text());
+            $this->assertFalse(\FFI::isNull($attr->handle()));
+        } finally {
+            $attr->free();
+        }
+
+        try {
+            $text->insert($invalid, 0);
+            $this->fail('Invalid text accepted in insert()');
+        } catch (\InvalidArgumentException) {
+            $this->assertSame('safe', $text->text());
+        }
+
         $this->expectException(\InvalidArgumentException::class);
         new AttributedString($invalid); // Failed constructors must also destruct safely.
     }
@@ -106,7 +129,7 @@ final class NativeResourceRobustnessTest extends TestCase
             $text->setAttribute($attribute, 2, 3);
             $this->fail('Consumed native attribute was reused');
         } catch (\LogicException) {
-            $this->assertSame(3, $text->len());
+            $this->assertSame(3, $text->length());
         }
         $text->free();
     }
@@ -128,6 +151,37 @@ final class NativeResourceRobustnessTest extends TestCase
             }
             $resource->free();
         }
+    }
+
+    public function testMultiSpanFontAttributesTextLayoutTearsDownWithoutLeaking(): void
+    {
+        $richText = RichText::create()
+            ->append('a', new TextStyle(size: 10))
+            ->append('b', new TextStyle(size: 12))
+            ->append('c', new TextStyle(size: 14));
+        $layout = $richText->layout(100);
+        [$width, $height] = $layout->extents();
+        $this->assertGreaterThan(0.0, $width);
+        $this->assertGreaterThan(0.0, $height);
+        $layout->free();
+        unset($layout, $richText);
+
+        $styled = RichText::create()
+            ->append('alpha ', new TextStyle(family: 'Helvetica', size: 10, weight: TextWeight::Normal))
+            ->append('beta ', new TextStyle(family: 'Courier', size: 14, weight: TextWeight::Bold, italic: TextItalic::Italic))
+            ->append('gamma', new TextStyle(family: 'Georgia', size: 18, weight: TextWeight::Light));
+        $styledLayout = $styled->layout(200);
+        [$styledWidth, $styledHeight] = $styledLayout->extents();
+        $this->assertGreaterThan(0.0, $styledWidth);
+        $this->assertGreaterThan(0.0, $styledHeight);
+        $styledLayout->free();
+        unset($styledLayout, $styled);
+
+        // Regression test for darwin/attrstr.m applyFontAttributes() leaving
+        // combinedFontAttrName attached (range.length = 0) and tripping
+        // uiprivUninitAlloc() with "Leaked data: uiAttribute" on macOS.
+        Ffi::uninit();
+        $this->assertFalse(Ffi::isInitialized());
     }
 
     public function testAttributedStringCannotBeFreedUnderALiveLayout(): void
@@ -180,9 +234,9 @@ final class NativeResourceRobustnessTest extends TestCase
         $resource->free();
         $this->expectException(\LogicException::class);
         match ($kind) {
-            'text' => $resource->len(),
+            'text' => $resource->length(),
             'layout' => $resource->extents(),
-            'path' => $resource->addRectangle(0, 0, 10, 10),
+            'path' => $resource->rect(0, 0, 10, 10),
             default => $resource->add('liga', 1),
         };
     }
@@ -275,7 +329,7 @@ final class NativeResourceRobustnessTest extends TestCase
     public function testPathMustBeFinalizedBeforeDrawingAndCannotBeChangedAfterward(): void
     {
         $path = new Path();
-        $path->addRectangle(0, 0, 10, 10);
+        $path->rect(0, 0, 10, 10);
         try {
             $path->drawingHandle();
             $this->fail('Unfinalized path accepted');
@@ -285,7 +339,7 @@ final class NativeResourceRobustnessTest extends TestCase
         $path->end()->end();
         $this->assertFalse(\FFI::isNull($path->drawingHandle()));
         $this->expectException(\LogicException::class);
-        $path->addRectangle(1, 1, 2, 2);
+        $path->rect(1, 1, 2, 2);
     }
 
     public function testResourceConstructionAndLoopOperationsRequireInitialization(): void
@@ -333,18 +387,18 @@ final class NativeResourceRobustnessTest extends TestCase
             } else {
                 $end = $offsets[\mt_rand(0, \count($offsets) - 1)];
                 [$start, $end] = [\min($start, $end), \max($start, $end)];
-                $text->delete_($start, $end);
+                $text->delete($start, $end);
                 $expected = \substr($expected, 0, $start) . \substr($expected, $end);
             }
             $this->assertSame($expected, Ffi::get()->uiAttributedStringString($text->handle()), 'Step ' . $step);
-            $this->assertSame(\strlen($expected), $text->len());
+            $this->assertSame(\strlen($expected), $text->length());
         }
     }
 
     /** @return list<array{string}> */
     public static function cloneKinds(): array
     {
-        return [['control'], ['text'], ['path'], ['features'], ['attribute'], ['layout'], ['image'], ['model']];
+        return [['control'], ['text'], ['path'], ['features'], ['attribute'], ['layout'], ['image'], ['model'], ['drawContext']];
     }
 
     #[DataProvider('cloneKinds')]
@@ -358,6 +412,7 @@ final class NativeResourceRobustnessTest extends TestCase
             'attribute' => Attribute::size(14),
             'layout' => new TextLayout(new AttributedString('layout')),
             'image' => new \Libui\Image(1, 1),
+            'drawContext' => new \Libui\Draw\DrawContext(Ffi::get()->cast('uiDrawContext *', 1)),
             default => $this->model(),
         };
         $this->expectException(\Error::class);

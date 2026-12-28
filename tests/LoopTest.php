@@ -41,9 +41,12 @@ final class LoopTest extends LibuiTestCase
 
         Loop::delay(5, static function () use (&$count): void {
             $count++;
+            // Only schedule stop after the delay has actually fired, then wait briefly
+            // to confirm it does not repeat.
+            if ($count === 1) {
+                Loop::delay(30, Loop::stop(...));
+            }
         });
-        // Stop well after the one-shot would have fired (and possibly repeated, if buggy).
-        Loop::delay(60, Loop::stop(...));
         Loop::run();
 
         $this->assertSame(1, $count, 'delay() must fire exactly once');
@@ -53,12 +56,12 @@ final class LoopTest extends LibuiTestCase
     {
         $ran = false;
 
-        $id = Loop::delay(40, static function () use (&$ran): void {
+        $id = Loop::delay(5, static function () use (&$ran): void {
             $ran = true;
         });
         Loop::cancel($id);
 
-        Loop::delay(80, Loop::stop(...));
+        Loop::delay(30, Loop::stop(...));
         Loop::run();
 
         $this->assertFalse($ran, 'a delay cancelled before it fires must not invoke its callback');
@@ -70,9 +73,12 @@ final class LoopTest extends LibuiTestCase
 
         Loop::repeat(5, static function () use (&$ticks): bool {
             $ticks++;
-            return $ticks < 3; // stop after the 3rd tick
+            if ($ticks === 3) {
+                Loop::delay(30, Loop::stop(...));
+                return false; // stop after the 3rd tick
+            }
+            return true;
         });
-        Loop::delay(120, Loop::stop(...));
         Loop::run();
 
         $this->assertSame(3, $ticks, 'repeat() should stop firing once the callback returns false');
@@ -81,23 +87,25 @@ final class LoopTest extends LibuiTestCase
     public function testRepeatStopsWhenCancelled(): void
     {
         $ticks = 0;
+        $id = 0;
 
-        $id = Loop::repeat(5, static function () use (&$ticks): void {
+        $id = Loop::repeat(5, static function () use (&$ticks, &$id): void {
             $ticks++;
+            if ($ticks === 1) {
+                // Cancel from a separate deferred callback once we know it has fired.
+                Loop::defer(static function () use ($id): void {
+                    Loop::cancel($id);
+                    Loop::delay(30, Loop::stop(...));
+                });
+            }
         });
-
-        // Cancel from a separate timer after a couple of ticks.
-        Loop::delay(40, static function () use ($id): void {
-            Loop::cancel($id);
-        });
-        Loop::delay(120, Loop::stop(...));
         Loop::run();
 
         $ticksAtCancel = $ticks;
         $this->assertGreaterThanOrEqual(1, $ticks, 'repeat() should fire before being cancelled');
 
         // Give the loop more time and confirm no further ticks happened.
-        Loop::delay(60, Loop::stop(...));
+        Loop::delay(30, Loop::stop(...));
         Loop::run();
         $this->assertSame($ticksAtCancel, $ticks, 'no further ticks should occur after cancel()');
     }
@@ -111,9 +119,9 @@ final class LoopTest extends LibuiTestCase
             $ticks++;
             if ($ticks === 2) {
                 Loop::cancel($id);
+                Loop::delay(30, Loop::stop(...));
             }
         });
-        Loop::delay(120, Loop::stop(...));
         Loop::run();
 
         $this->assertSame(2, $ticks, 'a repeat callback cancelling itself stops after the current tick');

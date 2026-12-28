@@ -9,26 +9,20 @@ namespace Libui;
  * Inherits the generated API from Generated\\DateTimePicker.
  *
  * The raw getter/setter deal in a C `struct tm` (tm_year offset by 1900, tm_mon
- * 0-based); getValue()/setValue() bridge that to PHP's DateTimeImmutable.
+ * 0-based); value()/setValue() bridge that to PHP's DateTimeImmutable.
  */
 class DateTimePicker extends Generated\DateTimePicker implements HasValue
 {
-    /** The picked moment as a DateTimeImmutable (local wall-clock fields). */
-    public function getValue(): \DateTimeImmutable
+    /** The picked moment as a DateTimeImmutable (local wall-clock fields), for {@see HasValue} binding. */
+    public function value(): \DateTimeImmutable
     {
         $ffi = Ffi::get();
         $tm = $ffi->new('struct tm');
-        $this->time(\FFI::addr($tm));
+        $ffi->uiDateTimePickerTime($this->handle(), \FFI::addr($tm));
 
         return new \DateTimeImmutable()
             ->setDate($tm->tm_year + 1900, $tm->tm_mon + 1, $tm->tm_mday)
             ->setTime($tm->tm_hour, $tm->tm_min, $tm->tm_sec);
-    }
-
-    /** The picked moment as a DateTimeImmutable, for {@see HasValue} binding. */
-    public function value(): \DateTimeImmutable
-    {
-        return $this->getValue();
     }
 
     /**
@@ -66,7 +60,7 @@ class DateTimePicker extends Generated\DateTimePicker implements HasValue
         $tm->tm_year = (int) $when->format('Y') - 1900;
         $tm->tm_isdst = -1; // let the platform resolve DST (required on Windows)
 
-        $this->setTime(\FFI::addr($tm));
+        $ffi->uiDateTimePickerSetTime($this->handle(), \FFI::addr($tm));
         return $this;
     }
 }

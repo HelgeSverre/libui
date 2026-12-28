@@ -24,17 +24,27 @@ final class Area extends Control
     /** The uiAreaHandler struct; retained so libui's pointer stays valid. */
     private \FFI\CData $handler;
 
+    private readonly bool $scrolling;
+
     private bool $inMouseDown = false;
 
     public function __construct(AreaDelegate $delegate, ?int $scrollWidth = null, ?int $scrollHeight = null)
     {
         Ffi::assertInitialized();
+        $isScrolling = $scrollWidth !== null;
+        $height = $scrollHeight ?? 0;
+        if ($isScrolling && ($scrollWidth < 0 || $height < 0)) {
+            throw new \InvalidArgumentException(
+                "Scrolling Area dimensions must be non-negative, got {$scrollWidth}x{$height}.",
+            );
+        }
+        $this->scrolling = $isScrolling;
         $ffi = Ffi::get();
         $this->handler = $this->makeHandler($delegate);
 
         $this->initializeHandle(
             $scrollWidth !== null
-                ? $ffi->uiNewScrollingArea(\FFI::addr($this->handler), $scrollWidth, $scrollHeight ?? 0)
+                ? $ffi->uiNewScrollingArea(\FFI::addr($this->handler), $scrollWidth, $height)
                 : $ffi->uiNewArea(\FFI::addr($this->handler)),
         );
 
@@ -52,20 +62,46 @@ final class Area extends Control
         return $this;
     }
 
+    /**
+     * Set the virtual size of a scrolling Area.
+     *
+     * @throws \LogicException If called on a non-scrolling Area or a destroyed Area.
+     * @throws \InvalidArgumentException If $width or $height is negative.
+     */
     public function setSize(int $width, int $height): static
     {
+        $this->assertAlive();
+        if (! $this->scrolling) {
+            throw new \LogicException('Cannot call Area::setSize() on a non-scrolling Area.');
+        }
+        if ($width < 0 || $height < 0) {
+            throw new \InvalidArgumentException("Area size must be non-negative, got {$width}x{$height}.");
+        }
         Ffi::get()->uiAreaSetSize($this->handle(), $width, $height);
         return $this;
     }
 
     /**
-     * Scroll the Area so the given rectangle is visible.
+     * Scroll a scrolling Area so the given rectangle is visible.
      *
-     * Only meaningful on a scrolling Area (one built via {@see Area::scrolling()});
-     * on a non-scrolling Area this is a no-op.
+     * Only valid on a scrolling Area (one built via {@see Area::scrolling()});
+     * calling this on a non-scrolling Area throws {@see \LogicException}.
+     *
+     * @throws \LogicException If called on a non-scrolling Area or a destroyed Area.
+     * @throws \InvalidArgumentException If coordinates/dimensions are non-finite or dimensions are negative.
      */
     public function scrollTo(float $x, float $y, float $width, float $height): static
     {
+        $this->assertAlive();
+        if (! $this->scrolling) {
+            throw new \LogicException('Cannot call Area::scrollTo() on a non-scrolling Area.');
+        }
+        if (! \is_finite($x) || ! \is_finite($y) || ! \is_finite($width) || ! \is_finite($height)) {
+            throw new \InvalidArgumentException('Area::scrollTo() coordinates and dimensions must be finite.');
+        }
+        if ($width < 0.0 || $height < 0.0) {
+            throw new \InvalidArgumentException("Area::scrollTo() dimensions must be non-negative, got {$width}x{$height}.");
+        }
         Ffi::get()->uiAreaScrollTo($this->handle(), $x, $y, $width, $height);
         return $this;
     }
@@ -114,22 +150,26 @@ final class Area extends Control
         // escaping one is a hard fatal ("throwing from FFI callbacks is not
         // allowed"), so each is guarded and reports to STDERR instead.
         $handler->Draw = static::keep(static function ($ah, $area, $params) use ($delegate): void {
-            $context = new DrawContext($params->Context);
-            try {
-                self::guard(static fn () => $delegate->draw($context, AreaDrawParams::fromCData($params)));
-            } finally {
-                $context->invalidate();
-            }
+            self::guard(static function () use ($delegate, $params): void {
+                $context = new DrawContext($params->Context);
+                try {
+                    $delegate->draw($context, AreaDrawParams::fromCData($params));
+                } finally {
+                    $context->invalidate();
+                }
+            });
         });
         $handler->MouseEvent = static::keep(function ($ah, $area, $event) use ($delegate): void {
-            $mouse = AreaMouseEvent::fromCData($event);
-            $previous = $this->inMouseDown;
-            $this->inMouseDown = $mouse->down !== 0;
-            try {
-                self::guard(static fn () => $delegate->mouse($mouse));
-            } finally {
-                $this->inMouseDown = $previous;
-            }
+            self::guard(function () use ($delegate, $event): void {
+                $mouse = AreaMouseEvent::fromCData($event);
+                $previous = $this->inMouseDown;
+                $this->inMouseDown = $mouse->down !== 0;
+                try {
+                    $delegate->mouse($mouse);
+                } finally {
+                    $this->inMouseDown = $previous;
+                }
+            });
         });
         $handler->MouseCrossed = static::keep(static function ($ah, $area, $left) use ($delegate): void {
             self::guard(static fn () => $delegate->mouseCrossed($left !== 0));
