@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Libui\Tests;
 
+use Libui\Box;
 use Libui\Button;
 use Libui\Checkbox;
 use Libui\Control;
@@ -39,7 +40,13 @@ final class ControlTest extends LibuiTestCase
 
     public function testVisibleReturnsBoolean(): void
     {
+        // GTK widgets start hidden until added to a container (uiUnixControlDefaultSetContainer
+        // shows the widget on first attach unless explicitly hidden). Attaching to a Box gives
+        // the same cross-platform default-visible baseline on macOS, Windows, and Linux/GTK.
+        $box = new Box();
         $button = new Button('Test');
+        $box->append($button);
+
         $this->assertTrue($button->visible());
 
         $button->hide();

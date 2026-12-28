@@ -6,10 +6,12 @@ namespace Libui\Tests;
 
 use Libui\ArrayTableModelDelegate;
 use Libui\Color;
+use Libui\Ffi;
 use Libui\Generated\Enum\TableValueType;
 use Libui\Table;
 use Libui\TableModel;
 use Libui\TableModelDelegate;
+use Libui\Window;
 
 /**
  * FFI-backed coverage for the column builders' optional args, the row-background
@@ -102,8 +104,39 @@ final class TableColumnsTest extends LibuiTestCase
 
     public function testColumnWidthRoundTrip(): void
     {
-        $table = Table::fromDelegate($this->typedDelegate())->appendTextColumn('N', 0);
+        $table = Table::fromDelegate($this->typedDelegate())
+            ->appendTextColumn('N', 0)
+            ->appendTextColumn('Extra', 0);
         $table->setColumnWidth(0, 180);
+
+        if (\PHP_OS_FAMILY === 'Linux') {
+            // GTK's uiTableColumnWidth() calls gtk_tree_view_column_get_width(), which
+            // returns the allocated width (0 until the table is mounted in a shown window
+            // and laid out). Keeping a trailing column prevents GtkTreeView from stretching
+            // column 0 to fill the remaining viewport width.
+            $window = new Window('Table width', 400, 200);
+            $window->setChild($table);
+
+            $ticks = 0;
+            Ffi::timer(20, static function () use ($table, &$ticks): bool {
+                if ($table->columnWidth(0) > 0 || ++$ticks >= 50) {
+                    Ffi::quit();
+                    return false;
+                }
+
+                return true;
+            });
+
+            try {
+                $window->show();
+                Ffi::main();
+                $this->assertSame(180, $table->columnWidth(0));
+            } finally {
+                $window->destroy();
+            }
+
+            return;
+        }
 
         $this->assertSame(180, $table->columnWidth(0));
     }

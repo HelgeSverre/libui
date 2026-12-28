@@ -20,8 +20,9 @@ final class Clipboard
     /** Put $text on the system clipboard. Returns false if no tool is available. */
     public static function copy(string $text): bool
     {
+        $mode = self::pipeMode(write: true);
         foreach (self::commands(write: true) as $cmd) {
-            $handle = @popen($cmd . self::silence(), 'w');
+            $handle = @popen($cmd . self::silence(), $mode);
             if ($handle === false) {
                 continue;
             }
@@ -36,8 +37,9 @@ final class Clipboard
     /** Read the clipboard's text contents, or null if unavailable. */
     public static function paste(): ?string
     {
+        $mode = self::pipeMode(write: false);
         foreach (self::commands(write: false) as $cmd) {
-            $handle = @popen($cmd . self::silence(), 'r');
+            $handle = @popen($cmd . self::silence(), $mode);
             if ($handle === false) {
                 continue;
             }
@@ -50,6 +52,21 @@ final class Clipboard
     }
 
     /**
+     * Pipe mode for popen().
+     *
+     * On Windows, C text mode ('w'/'r') translates LF <-> CRLF and corrupts
+     * multiline clipboard text, so binary mode ('wb'/'rb') is required.
+     */
+    private static function pipeMode(bool $write, string $osFamily = \PHP_OS_FAMILY): string
+    {
+        if ($osFamily === 'Windows') {
+            return $write ? 'wb' : 'rb';
+        }
+
+        return $write ? 'w' : 'r';
+    }
+
+    /**
      * Candidate commands for the current OS, in priority order.
      *
      * @return list<string>
@@ -58,7 +75,11 @@ final class Clipboard
     {
         return match ($osFamily) {
             'Darwin' => [$write ? 'pbcopy' : 'pbpaste'],
-            'Windows' => [$write ? 'clip' : 'powershell -NoProfile -Command Get-Clipboard -Raw'],
+            'Windows' => [
+                $write
+                    ? 'clip'
+                    : 'powershell -NoProfile -Command "$c = Get-Clipboard -Raw; if ($null -ne $c) { [Console]::Write($c) }"',
+            ],
             default => $write
                 ? ['wl-copy', 'xclip -selection clipboard', 'xsel --clipboard --input']
                 : ['wl-paste --no-newline', 'xclip -selection clipboard -o', 'xsel --clipboard --output'],
