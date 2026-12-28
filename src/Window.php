@@ -333,6 +333,8 @@ class Window extends Generated\Window
      * (libui aborts if a model is freed while its table is still alive).
      *
      * For multiple windows or an app-level should-quit handler, use {@see App}.
+     *
+     * @infection-ignore-all
      */
     public function run(?callable $afterClose = null): void
     {

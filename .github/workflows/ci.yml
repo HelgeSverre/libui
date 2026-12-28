@@ -185,3 +185,40 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\windows-entry-color-test.exe (Resolve-Path lib/windows-x86_64/libui.dll).Path
           exit $LASTEXITCODE
+
+  # PR-only diff mutation gate (Linux + xvfb avoids macOS CrashReporter noise on
+  # native abort mutants and keeps feedback focused on changed lines).
+  mutation:
+    name: mutation · pr diff
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: ffi, gd
+          ini-values: ffi.enable=1, pcov.directory=src
+          coverage: pcov
+
+      - name: GTK 3 runtime + xvfb
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-0 xvfb
+
+      - run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Mutation testing (PR diff)
+        env:
+          NO_AT_BRIDGE: '1'
+          GTK_A11Y: none
+        run: >
+          xvfb-run -a vendor/bin/infection
+          --git-diff-lines
+          --git-diff-base="origin/${{ github.base_ref }}"
+          --min-covered-msi=75
+          --ignore-msi-with-no-mutations
+          --threads=max
+          --no-interaction
+          --show-mutations

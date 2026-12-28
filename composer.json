@@ -26,7 +26,8 @@
   "require-dev": {
     "phpstan/phpstan": "^2.3",
     "phpunit/phpunit": "^13.4",
-    "carthage-software/mago": "^1.56"
+    "carthage-software/mago": "^1.56",
+    "infection/infection": "^0.35.16"
   },
   "autoload": {
     "psr-4": {
@@ -36,6 +37,11 @@
   "autoload-dev": {
     "psr-4": {
       "Libui\\Tests\\": "tests/"
+    }
+  },
+  "config": {
+    "allow-plugins": {
+      "infection/extension-installer": true
     }
   },
   "scripts": {
@@ -49,6 +55,9 @@
     "test:unit": "phpunit --exclude-group integration",
     "test:all": "phpunit",
     "test:coverage": "phpunit --coverage-text",
+    "mutate": "infection --show-mutations",
+    "mutate:diff": "infection --git-diff-lines --git-diff-base=origin/main --show-mutations",
+    "mutate:tier-a": "infection src/Color.php src/Draw/Stop.php src/Text/TextStyle.php src/Testing/CallbackSpy.php src/Testing/Inspect.php src/ArrayTableModelDelegate.php src/Draw/Params --show-mutations",
     "stan": "phpstan analyse --memory-limit=512M",
     "format": "mago fmt",
     "format:check": "mago fmt --check",
@@ -79,6 +88,9 @@
     "test:unit": "Run unit tests (excludes integration tests)",
     "test:all": "Run all tests including integration",
     "test:coverage": "Run tests with code coverage reporting",
+    "mutate": "Run Infection mutation testing on covered code",
+    "mutate:diff": "Run Infection mutation testing on lines changed against origin/main",
+    "mutate:tier-a": "Run Infection mutation testing on pure-PHP Tier A classes",
     "gate": "Verify FFI::cdef accepts the full generated header (PHPUnit @group gate)",
     "smoke": "Construct widgets via the OO layer, no event loop (PHPUnit @group smoke)",
     "stan": "Run PHPStan static analysis (level 6)",

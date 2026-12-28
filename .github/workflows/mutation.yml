@@ -1,0 +1,40 @@
+name: Mutation testing
+
+# Manually-triggered full Tier A+B mutation run on Linux + xvfb. Uploads the
+# HTML mutation report as an artifact without spending CI minutes on a schedule.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  mutation:
+    name: mutation · full suite · PHP 8.5
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: ffi, gd
+          ini-values: ffi.enable=1, pcov.directory=src
+          coverage: pcov
+
+      - name: GTK 3 runtime + xvfb
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-0 xvfb
+
+      - run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Run Infection (Tier A + B)
+        env:
+          NO_AT_BRIDGE: '1'
+          GTK_A11Y: none
+        run: xvfb-run -a vendor/bin/infection --threads=max --no-interaction --show-mutations
+
+      - name: Upload HTML mutation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: infection-report
+          path: build/infection.html
+          if-no-files-found: warn

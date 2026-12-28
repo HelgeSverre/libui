@@ -1,0 +1,31 @@
+{
+    "$schema": "vendor/infection/infection/resources/schema.json",
+    "source": {
+        "directories": ["src"],
+        "excludes": [
+            "Generated",
+            "Native",
+            "Ffi.php",
+            "Loop.php",
+            "Lifecycle.php",
+            "App.php",
+            "Dialogs.php",
+            "Utils/Clipboard.php",
+        ],
+    },
+    "timeout": 15,
+    "testFramework": "phpunit",
+    "testFrameworkExtraArgs": "--exclude-group integration",
+    "staticAnalysisTool": "phpstan",
+    "threads": "max",
+    "logs": {
+        "text": "build/infection.log",
+        "html": "build/infection.html",
+        "summary": "build/infection-summary.log",
+    },
+    "mutators": {
+        "@default": true,
+        // Avoid noisy mutants in FFI guard / diagnostic integer casts
+        "CastInt": false,
+    },
+}

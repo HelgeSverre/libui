@@ -10,9 +10,10 @@
 /.vscode/
 *.swp
 
-# Tooling caches
+# Tooling caches & build artifacts
 /.phpunit.cache
 /.phpunit.result.cache
+/build/
 
 # Logs, OS cruft, scratch space
 *.log
