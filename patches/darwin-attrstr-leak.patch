@@ -1,0 +1,13 @@
+diff --git a/darwin/attrstr.m b/darwin/attrstr.m
+index 2f6aae0b..7a9b1b10 100644
+--- a/darwin/attrstr.m
++++ b/darwin/attrstr.m
+@@ -426,7 +426,7 @@ static void applyFontAttributes(CFMutableAttributedStringRef mas, uiFontDescript
+ 
+ 	// and finally, get rid of all the uiprivCombinedFontAttrs as we won't need them anymore
+ 	range.location = 0;
+-	range.length = 0;
++	range.length = n;
+ 	CFAttributedStringRemoveAttribute(mas, range, combinedFontAttrName);
+ }
+ 

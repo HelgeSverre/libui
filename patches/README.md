@@ -73,6 +73,25 @@ git -C third_party/libui-ng diff -- windows/drawtext.cpp > patches/windows-color
 - **Verification:** The palette opened centered, moved by `(100, 60)` points
   after a header drag, accepted typing after the move, and exited cleanly.
 
+### `darwin-attrstr-leak.patch`
+
+- **What:** Stops `uiAttribute` objects from leaking on macOS whenever a
+  `uiDrawTextLayout` is constructed from an attributed string with font
+  attributes (family, size, weight, italic, stretch, or OpenType features).
+- **Why:** In `applyFontAttributes()` (`darwin/attrstr.m`), libui builds
+  temporary `uiprivCombinedFontAttr` wrappers (each retaining its underlying
+  `uiAttribute *` values) on the `CFMutableAttributedStringRef`, resolves them
+  into `CTFontRef` runs, and then tries to strip the temporary attribute before
+  CoreText builds framesetters. The cleanup call passed `range.length = 0`
+  instead of `range.length = n`, making `CFAttributedStringRemoveAttribute()` a
+  no-op. CoreText keeps internal references to those attributes past
+  `uiDrawFreeTextLayout()`, tripping `uiprivUninitAlloc()` (`Leaked data:
+  uiAttribute`) on `uiUninit()`.
+- **Fix:** Pass `range.length = n` to `CFAttributedStringRemoveAttribute()` so
+  all temporary `combinedFontAttrName` values are removed and their retained
+  `uiAttribute` pointers released immediately.
+- **Fork PR:** [HelgeSverre/libui-ng#2](https://github.com/HelgeSverre/libui-ng/pull/2).
+
 ### `common-attribute-leak.patch`
 
 - **What:** Stops `uiAttribute` objects from leaking when the same attribute value
