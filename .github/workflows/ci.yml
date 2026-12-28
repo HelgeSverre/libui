@@ -150,7 +150,17 @@ jobs:
       # on demand by build-native.yml.
       - name: GTK 3 runtime + xvfb (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-0 xvfb
+        run: |
+          sudo apt-get update && sudo apt-get install -y libgtk-3-0 xvfb
+          # Pre-create the user Fontconfig cache dir and warm the system cache
+          # before ParaTest spawns parallel workers; otherwise concurrent
+          # FcDirCacheWrite mkdir() calls can race and emit "Fontconfig error:
+          # No writable cache directories" to stderr, breaking PHPUnit's
+          # RunInSeparateProcess serialization.
+          mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/fontconfig"
+          if command -v fc-cache >/dev/null 2>&1; then
+            sudo fc-cache -s
+          fi
 
       - run: composer install --no-interaction --prefer-dist --no-progress
 
@@ -205,7 +215,14 @@ jobs:
           coverage: pcov
 
       - name: GTK 3 runtime + xvfb
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-0 xvfb
+        run: |
+          sudo apt-get update && sudo apt-get install -y libgtk-3-0 xvfb
+          # Pre-create the user Fontconfig cache dir and warm the system cache
+          # before parallel Infection workers initialize GTK/Fontconfig.
+          mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}/fontconfig"
+          if command -v fc-cache >/dev/null 2>&1; then
+            sudo fc-cache -s
+          fi
 
       - run: composer install --no-interaction --prefer-dist --no-progress
 
