@@ -6,7 +6,10 @@
          cacheDirectory=".phpunit.cache"
          displayDetailsOnTestsThatTriggerWarnings="true"
          displayDetailsOnTestsThatTriggerErrors="true"
-         failOnRisky="true">
+         failOnRisky="true"
+         failOnWarning="true"
+         failOnDeprecation="true"
+         failOnNotice="true">
     <testsuites>
         <testsuite name="libui">
             <directory>tests</directory>

@@ -9,12 +9,13 @@ parameters:
         ParsedFunction: 'array{name: string, ret: string, params: list<ParsedParam>}'
         Classification: 'array{kind: string, name?: string, scalarOut?: bool}'
         ConstructorConfig: 'array{primary?: string|null, factories?: array<string, string>}'
-        GeneratorAnnotations: 'array{skip_types: list<string>, constructors: array<string, ConstructorConfig>, bool_funcs: list<string>, flag_enums: list<string>, facade_funcs: list<string>, deviating_callbacks: array<string, string>}'
+        GeneratorAnnotations: 'array{skip_types: list<string>, skip_methods: list<string>, constructors: array<string, ConstructorConfig>, bool_funcs: list<string>, flag_enums: list<string>, facade_funcs: list<string>, doc_overrides: array<string, string>, deviating_callbacks: array<string, string>}'
         GeneratorContext: 'array{enums: array<string, array<string, int>>, types: list<string>, generatedTypes: list<string>, functions: array<string, ParsedFunction>, annotations: GeneratorAnnotations, docs: array<string, DocData>}'
     paths:
         - src
         - tools
         - tests
+        - examples
 
     stubFiles:
         - stubs/FFI.php

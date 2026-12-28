@@ -43,7 +43,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: ffi
+          extensions: ffi, gd
           ini-values: ffi.enable=1
           coverage: none
       - run: composer install --no-interaction --prefer-dist --no-progress
@@ -65,13 +65,14 @@ jobs:
           extensions: ffi
           coverage: none
       - run: composer install --no-interaction --prefer-dist --no-progress
-      # Only ui.h is needed (the generator parses just that file). Keep this SHA in
-      # sync with LIBUI_REF in build-libui.sh.
+      # Only ui.h is needed (the generator parses just that file). Extract LIBUI_REF
+      # directly from build-libui.sh so CI stays in lock-step with the pinned source.
       - name: Fetch pinned ui.h
         run: |
+          native_ref="$(python3 -c 'import pathlib, re; print(re.search(r"LIBUI_REF:-([0-9a-f]{40})", pathlib.Path("build-libui.sh").read_text()).group(1))')"
           mkdir -p third_party/libui-ng
           curl -fsSL -o third_party/libui-ng/ui.h \
-            https://raw.githubusercontent.com/HelgeSverre/libui-ng/ab7d0ff7f7eea5417705c39edc94fe1c51214b93/ui.h
+            "https://raw.githubusercontent.com/HelgeSverre/libui-ng/${native_ref}/ui.h"
       - name: Regenerate and assert no drift
         run: |
           composer regen
@@ -131,7 +132,7 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: ffi
+          extensions: ffi, gd
           ini-values: ffi.enable=1
           coverage: none
 
